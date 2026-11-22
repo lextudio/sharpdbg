@@ -48,12 +48,16 @@ public partial class ModuleMetadataReader
 	{
 		var reader = _pdbMetadataReader;
 		if (reader is null) return null;
-		if (GetSequencePointsByDocument(reader).TryGetValue(document.Handle, out var sequencePoints) is false) return null;
-
-		var candidates = CollectCandidates(sequencePoints, line, column);
+		var docPath = reader.GetString(reader.GetDocument(document.Handle).Name);
+		// Methods replaced by Edit and Continue take their sequence points from the delta PDB, the others from the baseline
+		var baseline = GetSequencePointsByDocument(reader).TryGetValue(document.Handle, out var sequencePoints)
+			? sequencePoints.Where(entry => _updatedMethodDebugInfo.ContainsKey(entry.MethodToken) is false).ToList()
+			: [];
+		var candidates = CollectCandidates(baseline, line, column);
+		foreach (var (methodToken, updated) in _updatedMethodDebugInfo)
+			candidates.AddRange(CollectCandidates(UpdatedSequencePoints(updated.Reader, methodToken, updated.DebugInfo, docPath), line, column));
 		if (candidates.Count == 0) return null;
 
-		var docPath = reader.GetString(reader.GetDocument(document.Handle).Name);
 		var covering = candidates.Where(c => c.CoversLine).ToList();
 
 		if (covering.Count == 0)
@@ -126,6 +130,22 @@ public partial class ModuleMetadataReader
 		if (firstSp is not null) candidates.Add(new MethodCandidate(currentToken, firstSp.Value, lastSp!.Value, coveringSp));
 		return candidates;
 	}
+	private static List<(int MethodToken, SequencePoint SequencePoint)> UpdatedSequencePoints(MetadataReader reader, int methodToken, MethodDebugInformation info, string documentPath)
+	{
+		if (info.SequencePointsBlob.IsNil) return [];
+		var result = new List<(int MethodToken, SequencePoint SequencePoint)>();
+		foreach (var sp in info.GetSequencePoints())
+		{
+			if (sp.IsHidden) continue;
+			var spDoc = sp.Document.IsNil ? info.Document : sp.Document;
+			if (SameDocumentPath(reader.GetString(reader.GetDocument(spDoc).Name), documentPath)) result.Add((methodToken, sp));
+		}
+		return result;
+	}
+
+	private static bool SameDocumentPath(string left, string right) =>
+		string.Equals(left, right, OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
+
 	private static ResolvedBreakpoint NewResolvedBreakpoint(int token, SequencePoint sp, string docPath) =>
 		new(token, sp.Offset, sp.StartLine, sp.EndLine, sp.StartColumn, sp.EndColumn, docPath);
 }
