@@ -185,6 +185,7 @@ public partial class ManagedDebugger
 				case ExceptionCorDebugManagedCallbackEventArgs a: HandleException(sender, a); break;
 				case CustomNotificationCorDebugManagedCallbackEventArgs a: HandleCustomNotification(a); break;
 				case Exception2CorDebugManagedCallbackEventArgs a: HandleException2(sender, a); break;
+				case FunctionRemapOpportunityCorDebugManagedCallbackEventArgs a: HandleFunctionRemapOpportunity(a); break;
 				case EvalCompleteCorDebugManagedCallbackEventArgs or EvalExceptionCorDebugManagedCallbackEventArgs: break; // don't continue on these, as they are being used for expression evaluation
 				default: if (CorProcess is not null) Continue(); break;
 			}
