@@ -199,10 +199,12 @@ public partial class ManagedDebugger
 	{
 		foreach (var breakpoint in _breakpointManager.GetAllBreakpoints())
 		{
-			if (breakpoint is not SourceBreakpoint { Binding: BreakpointBinding.SourceBound { ModuleBaseAddress: var baseAddress, CorBreakpoint: var oldBreakpoint } } source || baseAddress != module.BaseAddress)
+			if (breakpoint is not SourceBreakpoint { Binding: BreakpointBinding.SourceBound { ModuleBaseAddress: var baseAddress } } source || baseAddress != module.BaseAddress)
 				continue;
+			// every runtime breakpoint of it, the further locations of a #line-mapped document included
+			var oldBreakpoints = source.CorBreakpoints.ToList();
 			source.Binding = new BreakpointBinding.Unbound("Rebinding after Edit and Continue update.");
-			DeactivateIfUnused(oldBreakpoint);
+			foreach (var oldBreakpoint in oldBreakpoints) DeactivateIfUnused(oldBreakpoint);
 			TryBindBreakpoint(source);
 			OnBreakpointChanged?.Invoke(breakpoint);
 		}
