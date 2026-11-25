@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Reflection.Metadata;
 
 namespace SharpDbg.Infrastructure.Debugger;
@@ -98,6 +99,26 @@ public partial class ModuleMetadataReader
 
 		return NewResolvedBreakpoint(outer.Token, outer.CoveringSp!.Value, docPath);
 	}
+
+	/// <summary>
+	/// The location in every OTHER method whose sequence points cover the requested position, for a document that is not the language of the compiled
+	/// code (XAML, Razor: the code reaches the PDB through <c>#line</c>). <see cref="ResolveBreakpoint"/> picks one method per line, a rule made for a lambda
+	/// on the same line as its enclosing call; such a document maps one source line onto several generated methods (the element's own statements, the
+	/// bodies generated for its expressions) and the author means all of them. Empty for an ordinary source file.
+	/// </summary>
+	public ImmutableArray<ResolvedBreakpoint> ResolveAdditionalBreakpoints(SourceDocumentMatch document, int line, int? column, ResolvedBreakpoint primary)
+	{
+		var reader = _pdbMetadataReader;
+		if (reader is null) return ImmutableArray<ResolvedBreakpoint>.Empty;
+		var docPath = reader.GetString(reader.GetDocument(document.Handle).Name);
+		if (IsCompiledLanguageDocument(docPath) || GetSequencePointsByDocument(reader).TryGetValue(document.Handle, out var sequencePoints) is false)
+			return ImmutableArray<ResolvedBreakpoint>.Empty;
+		var others = sequencePoints.Where(entry => entry.MethodToken != primary.MethodToken && _updatedMethodDebugInfo.ContainsKey(entry.MethodToken) is false).ToList();
+		return [.. CollectCandidates(others, line, column).Where(c => c.CoversLine).Select(c => NewResolvedBreakpoint(c.Token, c.CoveringSp!.Value, docPath))];
+	}
+
+	private static bool IsCompiledLanguageDocument(string documentPath) =>
+		Path.GetExtension(documentPath).ToLowerInvariant() is ".cs" or ".vb" or ".fs" or ".fsi" or ".fsx";
 
 	private static List<MethodCandidate> CollectCandidates(List<(int MethodToken, SequencePoint SequencePoint)> sequencePoints, int line, int? column)
 	{

@@ -157,8 +157,12 @@ public class BreakpointManager
 			{
 				switch (bp.Binding)
 				{
-					case BreakpointBinding.SourceBound bound when bound.ModuleBaseAddress == moduleBaseAddress && bound.Resolved.MethodToken == methodToken && bound.Resolved.ILOffset == ilOffset:
-						return bound.CorBreakpoint;
+					case BreakpointBinding.SourceBound bound when bound.ModuleBaseAddress == moduleBaseAddress:
+						if (bound.Resolved.MethodToken == methodToken && bound.Resolved.ILOffset == ilOffset) return bound.CorBreakpoint;
+						// the further locations of a breakpoint on a #line-mapped document (XAML) can be shared as well
+						foreach (var also in bound.AlsoBound)
+							if (also.MethodToken == methodToken && also.ILOffset == ilOffset) return also.CorBreakpoint;
+						break;
 					case BreakpointBinding.FunctionBound bound:
 						foreach (var binding in bound.Bindings)
 						{
