@@ -160,6 +160,11 @@ public partial class ManagedDebugger
 		}
 
 		OnModuleLoaded?.Invoke(moduleInfo);
+		if (metadataReader.HasSymbols)
+		{
+			foreach (var sourcePath in metadataReader.GetSourceFiles().Distinct(StringComparer.OrdinalIgnoreCase))
+				OnLoadedSource?.Invoke("new", sourcePath);
+		}
 
 		// Try to bind any pending breakpoints now that we have a new module with symbols
 		if (metadataReader.HasSymbols)
@@ -214,6 +219,11 @@ public partial class ManagedDebugger
 			}
 		}
 
+		if (moduleInfo.MetadataReader.HasSymbols)
+		{
+			foreach (var sourcePath in moduleInfo.MetadataReader.GetSourceFiles().Distinct(StringComparer.OrdinalIgnoreCase))
+				OnLoadedSource?.Invoke("removed", sourcePath);
+		}
 		OnModuleUnloaded?.Invoke(moduleInfo);
 		Continue();
 	}
