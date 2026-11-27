@@ -1,4 +1,6 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.Marshalling;
 using Ardalis.GuardClauses;
 using ICorDebugSharp;
 using Microsoft.Diagnostics.NETCore.Client;
@@ -9,6 +11,31 @@ namespace SharpDbg.Infrastructure;
 // Originally based on https://github.com/lordmilko/ClrDebug/blob/5f46218f4b840ab8a94920623dc263b5f2334138/Samples/NetCore/Program.cs
 public static class ClrDebugExtensions
 {
+	[UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+	public static unsafe void OnRuntimeStartup(void* pCorDebug, void* parameter, int hr)
+	{
+		var state = GCHandle.FromIntPtr((IntPtr)parameter).Target as RuntimeStartupState;
+		Guard.Against.Null(state);
+		try
+		{
+			var corDebug = ComInterfaceMarshaller<ICorDebug>.ConvertToManaged(pCorDebug);
+			// dbgshim lets the runtime continue as soon as this callback returns, so attaching has to happen here -
+			// attaching after an await raced the debuggee, which could load and run user code before any breakpoint was bound
+			if (corDebug is not null && hr >= 0) state.OnStartup?.Invoke(corDebug);
+			state.Tcs.TrySetResult((corDebug, hr));
+		}
+		catch (Exception ex)
+		{
+			state.Tcs.TrySetException(ex);
+		}
+	}
+
+	private sealed class RuntimeStartupState(Action<ICorDebug>? onStartup)
+	{
+		public TaskCompletionSource<(ICorDebug? CorDebug, int Hr)> Tcs { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		public Action<ICorDebug>? OnStartup { get; } = onStartup;
+	}
+
 	public static ICorDebug Mobile(RemoteAttachInfo remoteAttachInfo)
 	{
 		var result = DbgShim.RegisterForRuntimeStartupRemotePort(
@@ -24,10 +51,93 @@ public static class ClrDebugExtensions
 		return corDebug;
 	}
 
+	/// pass resumeDiagnosticSuspension true if the process was launched with the DOTNET_DefaultDiagnosticPortSuspend environment variable, and you wish for it to be resumed after RegisterForRuntimeStartup
+	/// onStartup runs while the runtime is still blocked at startup - initialize, set the managed handler and DebugActiveProcess there
+	/// debuggerLibraryDirectory, when set, is where dbgshim loads mscordbi and the DAC from instead of the target runtime's directory -
+	/// an iOS simulator app ships simulator-platform copies that a macOS debugger process cannot load
+	public static async Task<ICorDebug> Automatic(int pid, bool resumeDiagnosticSuspension = false, Action<ICorDebug>? onStartup = null,
+		string? debuggerLibraryDirectory = null)
+	{
+		using var registration = RegisterForRuntimeStartup(pid, onStartup, debuggerLibraryDirectory);
+		if (resumeDiagnosticSuspension) await DiagnosticClientHelper.DiagnosticClientResumeRuntime(pid);
+		return await registration.WaitForCorDebug().ConfigureAwait(false);
+	}
+
 	/// <summary>
 	/// The runtime's <see cref="ICorDebug"/>, failing if the runtime has not started within 5 seconds
 	/// </summary>
-	public static Task<ICorDebug> WaitForCorDebug(this RuntimeStartupRegistration registration) => registration.CorDebug.WaitAsync(TimeSpan.FromSeconds(5));
+	/// <remarks>
+	/// A process started with DOTNET_DefaultDiagnosticPortSuspend must only be resumed after this returns. If the runtime gets past its
+	/// startup notification while dbgshim is still registering, dbgshim can wait for a startup event that is never signalled
+	/// </remarks>
+	public static RuntimeStartupRegistration RegisterForRuntimeStartup(int pid, Action<ICorDebug>? onStartup = null, string? debuggerLibraryDirectory = null)
+	{
+		IntPtr unregisterToken = IntPtr.Zero;
+		GCHandle runtimeStartupTcsHandle = default;
+		// Kept alive until the registration ends: dbgshim calls it back when the runtime starts
+		var libraryProvider = debuggerLibraryDirectory is null ? null : new DirectoryLibraryProvider(debuggerLibraryDirectory);
+		try
+		{
+			/* If the process starts before GetStartupNotificationEvent inside RegisterForRuntimeStartup is called (e.g. because you were playing
+			 * in the debugger between launching the process and reaching this line of code) then WaitForSingleObject inside RegisterForRuntimeStartup
+			 * will hang indefinitely. You can prevent this by starting the process suspended.  In the Manual example, we call GetStartupNotificationEvent
+			 * ourselves, however in the Automatic example, RegisterForRuntimeStartup calls GetStartupNotificationEvent itself internally. In the latter scenario,
+			 * technically speaking there is the possibility of a race occurring even without us stepping in the debugger, but that's the risk you take when
+			 * you use RegisterForRuntimeStartup */
+
+			var state = new RuntimeStartupState(onStartup);
+			var runtimeStartupTcs = state.Tcs;
+			runtimeStartupTcsHandle = GCHandle.Alloc(state);
+			unsafe
+			{
+				var registerHr = libraryProvider is null
+					? DbgShim.RegisterForRuntimeStartup(checked((uint)pid), &OnRuntimeStartup, GCHandle.ToIntPtr(runtimeStartupTcsHandle), out unregisterToken)
+					: DbgShim.RegisterForRuntimeStartup3(checked((uint)pid), null!, libraryProvider!, &OnRuntimeStartup, GCHandle.ToIntPtr(runtimeStartupTcsHandle), out unregisterToken);
+				Marshal.ThrowExceptionForHR(registerHr);
+			}
+			return new RuntimeStartupRegistration(runtimeStartupTcs.Task, unregisterToken, runtimeStartupTcsHandle, pid, libraryProvider);
+		}
+		catch
+		{
+			if (unregisterToken != IntPtr.Zero) DbgShim.UnregisterForRuntimeStartup(unregisterToken);
+			if (runtimeStartupTcsHandle.IsAllocated) runtimeStartupTcsHandle.Free();
+			throw;
+		}
+	}
+
+	public sealed class RuntimeStartupRegistration(Task<(ICorDebug? CorDebug, int Hr)> runtimeStartup, IntPtr unregisterToken, GCHandle runtimeStartupTcsHandle, int pid,
+		DirectoryLibraryProvider? libraryProvider) : IDisposable
+	{
+		private GCHandle _runtimeStartupTcsHandle = runtimeStartupTcsHandle;
+
+		public async Task<ICorDebug> WaitForCorDebug()
+		{
+			// A suspended debuggee only starts its runtime once someone resumes it, and on a loaded machine that took
+			// longer than the fixed 5 seconds this used to allow. Wait for as long as the process is alive instead.
+			while (!runtimeStartup.IsCompleted)
+			{
+				try
+				{
+					await runtimeStartup.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+				}
+				catch (TimeoutException) when (DiagnosticClientHelper.IsProcessAlive(pid))
+				{
+				}
+			}
+			var (cordebug, hr) = await runtimeStartup.ConfigureAwait(false);
+			//if callbackHR was not S_OK, an error occurred while attempting to register for runtime startup
+			if (cordebug is null) throw new InvalidOperationException($"Attempting to register for runtime startup failed: {hr}");
+			return cordebug;
+		}
+
+		public void Dispose()
+		{
+			if (_runtimeStartupTcsHandle.IsAllocated is false) return;
+			if (unregisterToken != IntPtr.Zero) DbgShim.UnregisterForRuntimeStartup(unregisterToken);
+			_runtimeStartupTcsHandle.Free();
+			GC.KeepAlive(libraryProvider);
+		}
+	}
 
 	// public static ICorDebug Manual(int pid)
 	// {
