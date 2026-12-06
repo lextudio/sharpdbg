@@ -277,7 +277,8 @@ public class ExceptionTests(ITestOutputHelper testOutputHelper)
 
 	[Theory]
 	[InlineData("System.FormatException,System.InvalidOperationException", true)]
-	[InlineData("!System.FormatException,System.ArgumentException", true)]
+	[InlineData("!System.FormatException,System.ArgumentException", false)] // '!' excludes only FormatException; the list names ArgumentException alone
+	[InlineData("!System.FormatException,System.InvalidOperationException", true)]
 	[InlineData("System.FormatException, System.InvalidOperationException", true)]
 	public Task ExceptionFilters_AllExceptionsConditionSupportsMultipleTypes(string condition, bool expectExceptionStop)
 	{
@@ -308,6 +309,32 @@ public class ExceptionTests(ITestOutputHelper testOutputHelper)
 		innermost.FullTypeName.Should().Be("System.Exception");
 		innermost.Message.Should().Be("Innermost exception");
 		innermost.InnerException.Should().BeNull();
+	}
+
+	[Theory]
+	[InlineData("System.*", true)]
+	[InlineData("*.InvalidOperation?xception", true)]
+	[InlineData("System.IO.*", false)]
+	[InlineData("System.*, !System.InvalidOperationException", false)]
+	[InlineData("!", true)] // a lone '!' names nothing: the breakpoint is unconditional
+	public Task ExceptionFilters_AllExceptionsConditionSupportsWildcardsAndPerTypeExclusion(string condition, bool expectExceptionStop)
+	{
+		return AssertAllExceptionsCondition(condition, expectExceptionStop);
+	}
+
+	[Fact]
+	public async Task ExceptionInfo_MessageGetterThrows_StillDescribesTheException()
+	{
+		var exceptionInfo = await AssertBreaksOnException(
+			new SetExceptionBreakpointsArguments { Filters = ["all"], FilterOptions = [] },
+			exceptionToThrow: "ThrowingMessage",
+			justMyCode: true,
+			expectedExceptionType: "DebuggableConsoleApp.ThrowingMessageException",
+			expectedBreakMode: ExceptionBreakMode.Always);
+
+		exceptionInfo.Details!.Message.Should().Be("<Message threw System.NotSupportedException>");
+		exceptionInfo.Details.TypeName.Should().Be("ThrowingMessageException");
+		exceptionInfo.Details.StackTrace.Should().Contain("ThrowAndCatch");
 	}
 
 	private Task AssertAllExceptionsCondition(string condition, bool expectExceptionStop)

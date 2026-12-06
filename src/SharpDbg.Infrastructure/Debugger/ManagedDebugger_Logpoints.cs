@@ -9,7 +9,7 @@ public partial class ManagedDebugger
 {
 	// Matched case-sensitively, as a prefix of what follows the '$' (so '$HITCOUNTX' is the hit count then 'X').
 	// Anything else after a '$' is literal text
-	private static readonly string[] LogpointTokens = ["$FUNCTION", "$CALLER", "$TID", "$TNAME", "$PID", "$PNAME", "$FILEPOS", "$HITCOUNT"];
+	private static readonly string[] LogpointTokens = ["$FUNCTION", "$CALLER", "$CALLSTACK", "$TID", "$TNAME", "$TICK", "$PID", "$PNAME", "$FILEPOS", "$HITCOUNT"];
 
 	private string? _debuggeeProcessPath;
 
@@ -44,7 +44,12 @@ public partial class ManagedDebugger
 				AppendWithLogpointTokens(builder, logMessage.AsSpan(segment.Literal), corThread, breakpoint);
 				continue;
 			}
-			builder.Append(await EvaluateLogpointExpression(segment.Expression, segment.NoQuotes, corThread, threadId, topFrame));
+			// '{value,8:N2}' as in an interpolated string: the value's ToString(format), padded to the alignment
+			var hole = LogMessageTemplate.ParseHole(segment.Expression);
+			var value = hole.Format is null
+				? await EvaluateLogpointExpression(hole.Expression, segment.NoQuotes, corThread, threadId, topFrame)
+				: await EvaluateLogpointExpression($"({hole.Expression}).ToString({LogMessageTemplate.StringLiteral(hole.Format)})", noQuotes: true, corThread, threadId, topFrame);
+			builder.Append(LogMessageTemplate.Align(value, hole.Alignment));
 		}
 		return builder.ToString();
 	}
@@ -98,7 +103,9 @@ public partial class ManagedDebugger
 			{
 				"$FUNCTION" => GetLogpointMethodName(EnumerateFramesForThread(corThread).OfType<ICorDebugILFrame>().FirstOrDefault(), MethodNameStyle.Qualified),
 				"$CALLER" => GetLogpointMethodName(EnumerateFramesForThread(corThread).OfType<ICorDebugILFrame>().Skip(1).FirstOrDefault(), MethodNameStyle.Signature),
+				"$CALLSTACK" => string.Concat(EnumerateFramesForThread(corThread).OfType<ICorDebugILFrame>().Select(frame => "\n\t" + GetLogpointMethodName(frame, MethodNameStyle.Qualified))),
 				"$TID" => corThread.Id.ToString(),
+				"$TICK" => Environment.TickCount64.ToString(),
 				"$TNAME" => corThread.GetThreadNameOrNull() ?? "<No Thread Name>",
 				"$PID" => CorProcess!.Id.ToString(),
 				"$PNAME" => _debuggeeProcessPath ??= GetDebuggeeProcessPath(),

@@ -6,7 +6,7 @@ public static class Exceptions
 {
 	public static void Test(ExceptionToThrow exceptionToThrow)
 	{
-		if (exceptionToThrow is ExceptionToThrow.None) return;
+		if (exceptionToThrow is ExceptionToThrow.None) return; if (exceptionToThrow is ExceptionToThrow.ThrowingMessage) { ThrowingMessageException.ThrowAndCatch(); return; }
 		try
 		{
 			if (exceptionToThrow is ExceptionToThrow.Normal)
@@ -49,4 +49,17 @@ public enum ExceptionToThrow
 	HandledWithinExternalCode,
 	UserUnhandled,
 	Inner,
+	ThrowingMessage,
+}
+
+/// <summary>An exception whose Message getter itself throws, for the exceptionInfo request.</summary>
+public sealed class ThrowingMessageException : Exception
+{
+	public override string Message => throw new NotSupportedException("The Message getter throws");
+
+	public static void ThrowAndCatch()
+	{
+		try { throw new ThrowingMessageException(); }
+		catch (ThrowingMessageException) { }
+	}
 }

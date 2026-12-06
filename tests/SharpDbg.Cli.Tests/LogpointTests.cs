@@ -249,4 +249,35 @@ public class LogpointTests(ITestOutputHelper testOutputHelper)
 		stepStop.ReadStopInfo().line.Should().Be(21);
 		LogpointOutput(debugProtocolHost).Should().Equal("myInt=4 call=\"4\" hit=1\n");
 	}
+
+	[Fact]
+	public async Task Logpoint_AlignsAndFormatsHoles_AndExpandsTheCallStackAndTick()
+	{
+		var startSuspended = true;
+		var (debugProtocolHost, adapter, p2) = TestHelper.GetRunningDebugProtocolHost(testOutputHelper, startSuspended);
+		using var _ = adapter;
+		using var __ = new ProcessKiller(p2);
+		using var ___ = debugProtocolHost;
+
+		await debugProtocolHost
+			.WithInitializeRequest()
+			.WithAttachRequest(p2.Id)
+			.WaitForInitializedEvent();
+
+		debugProtocolHost
+			.WithBreakpointsRequest(MyClassFilePath,
+				[
+					new SharpDbgBreakpointRequest(12, LogMessage: "v=[{myInt,4:D3}] l=[{myInt,-3}] tick=$TICK stack=$CALLSTACK"),
+					new SharpDbgBreakpointRequest(22)
+				])
+			.WithConfigurationDoneRequest()
+			.WithOptionalResumeRuntime(p2.Id, startSuspended);
+
+		await debugProtocolHost.WaitForStoppedEvent();
+		var output = LogpointOutput(debugProtocolHost).Should().ContainSingle().Subject;
+		output.Should().StartWith("v=[ 004] l=[4  ] tick=");
+		output.Should().MatchRegex(@"tick=\d+ stack=");
+		output.Should().Contain("\n\tDebuggableConsoleApp.MyClass.MyMethod(");
+		output.Should().Contain("\n\tDebuggableConsoleApp.Program.Main(");
+	}
 }

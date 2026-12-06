@@ -526,7 +526,9 @@ public class DebugAdapter : IDapRequestHandler
 			ExceptionBreakpointFilters =
 			[
 				new ExceptionBreakpointsFilter { Filter = "all", Label = "All Exceptions", Default = false },
-				new ExceptionBreakpointsFilter { Filter = "user-unhandled", Label = "User-Unhandled Exceptions", Default = true }
+				new ExceptionBreakpointsFilter { Filter = "user-unhandled", Label = "User-Unhandled Exceptions", Default = true },
+				// Unhandled exceptions always stop; this filter's conditions can only exclude types ("!System.OperationCanceledException")
+				new ExceptionBreakpointsFilter { Filter = "unhandled", Label = "Unhandled Exceptions", Default = true, SupportsCondition = true, ConditionDescription = "Exception types to ignore, each prefixed with '!'" }
 			]
 		};
 	}
@@ -796,6 +798,7 @@ public class DebugAdapter : IDapRequestHandler
 		{
 			"all" => SharpDbgExceptionBreakpointFilter.All,
 			"user-unhandled" => SharpDbgExceptionBreakpointFilter.UserUnhandled,
+			"unhandled" => SharpDbgExceptionBreakpointFilter.Unhandled,
 			_ => null
 		};
 
