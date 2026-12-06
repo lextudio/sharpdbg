@@ -277,7 +277,7 @@ public class LogpointTests(ITestOutputHelper testOutputHelper)
 		var output = LogpointOutput(debugProtocolHost).Should().ContainSingle().Subject;
 		output.Should().StartWith("v=[ 004] l=[4  ] tick=");
 		output.Should().MatchRegex(@"tick=\d+ stack=");
-		output.Should().Contain("\n\tDebuggableConsoleApp.MyClass.MyMethod(");
-		output.Should().Contain("\n\tDebuggableConsoleApp.Program.Main(");
+		output.Should().Contain("\n\tDebuggableConsoleApp.MyClass.MyMethod\n");
+		output.Should().Contain("\n\tDebuggableConsoleApp.Program.Main\n");
 	}
 }

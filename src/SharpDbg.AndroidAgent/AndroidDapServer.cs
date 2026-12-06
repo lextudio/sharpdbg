@@ -30,10 +30,10 @@ internal sealed class AndroidDapServer : IDapRequestHandler
         this.factory = factory;
         this.ready = ready;
         debugger = new ManagedDebugger(message => Profiler.Log(4, "SharpDbg", message));
-        debugger.OnStopped += (thread, reason) => Event("stopped", new JsonObject { ["threadId"] = thread, ["reason"] = reason, ["allThreadsStopped"] = true });
+        debugger.OnStopped += (thread, reason, ids) => Event("stopped", new JsonObject { ["threadId"] = thread, ["reason"] = reason, ["allThreadsStopped"] = true, ["hitBreakpointIds"] = ids is null ? null : new JsonArray(ids.Select(id => (JsonNode?)JsonValue.Create(id)).ToArray()) });
         debugger.OnStopped2 += (thread, file, line, column, reason, ids) => Event("stopped", new JsonObject { ["threadId"] = thread, ["reason"] = reason, ["allThreadsStopped"] = true, ["source"] = Source(file), ["line"] = OutLine(line), ["column"] = OutColumn(column), ["hitBreakpointIds"] = ids is null ? null : new JsonArray(ids.Select(id => (JsonNode?)JsonValue.Create(id)).ToArray()) });
         debugger.OnBreakpointChanged += (bp, hitMessage) => Event("breakpoint", new JsonObject { ["reason"] = "changed", ["breakpoint"] = Breakpoint(bp, hitMessage) });
-        debugger.OnContinued += thread => Event("continued", new JsonObject { ["threadId"] = thread, ["allThreadsContinued"] = true });
+        debugger.OnContinued += (thread, allThreadsContinued) => Event("continued", new JsonObject { ["threadId"] = thread, ["allThreadsContinued"] = allThreadsContinued });
         debugger.OnThreadStarted += thread => Event("thread", new JsonObject { ["threadId"] = thread, ["reason"] = "started" });
         debugger.OnThreadExited += thread => Event("thread", new JsonObject { ["threadId"] = thread, ["reason"] = "exited" });
         debugger.OnTerminated += () => Event("terminated", new JsonObject());
@@ -176,7 +176,9 @@ internal sealed class AndroidDapServer : IDapRequestHandler
     int OutLine(int n) => linesAtOne ? n : n - 1;
     int OutColumn(int n) => columnsAtOne ? n : n - 1;
     static JsonObject Source(string path) => new() { ["path"] = path, ["name"] = Path.GetFileName(path) };
-    JsonObject Breakpoint(BreakpointInfo bp, string? hitMessage) => new() { ["id"] = bp.Id, ["verified"] = bp.Verified, ["line"] = OutLine(bp.Line), ["column"] = bp.Column is int c ? OutColumn(c) : null, ["message"] = hitMessage ?? bp.Message, ["source"] = bp.IsFunctionBreakpoint ? null : Source(bp.FilePath) };
+    JsonObject Breakpoint(BreakpointInfo bp, string? hitMessage) => bp is SharpDbg.Infrastructure.Debugger.Breakpoints.SourceBreakpoint source
+        ? new() { ["id"] = bp.Id, ["verified"] = bp.Verified, ["line"] = OutLine(source.Line), ["column"] = source.Column is int c ? OutColumn(c) : null, ["message"] = hitMessage ?? bp.Message, ["source"] = Source(source.FilePath) }
+        : new() { ["id"] = bp.Id, ["verified"] = bp.Verified, ["message"] = hitMessage ?? bp.Message };
     JsonObject Frame(StackFrameInfo f) => new() { ["id"] = f.Id, ["name"] = f.Name, ["line"] = OutLine(f.Line), ["column"] = OutColumn(f.Column), ["source"] = f.Source is null ? null : Source(f.Source), ["isResolved"] = f.IsResolved, ["instructionPointerReference"] = f.InstructionPointerReference };
     static JsonObject Variable(VariableInfo v) => new() { ["name"] = v.Name, ["evaluateName"] = v.Name, ["value"] = v.Value, ["type"] = v.Type, ["variablesReference"] = v.VariablesReference, ["memoryReference"] = v.MemoryReference };
     void Event(string name, JsonObject body)
