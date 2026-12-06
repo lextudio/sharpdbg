@@ -1,0 +1,41 @@
+# sharpdbg fork (lextudio) agent notes
+
+This is the LeXtudio fork of `MattParkerDev/sharpdbg` (remote `upstream`). OpenDevelop consumes it as the
+`LeXtudio.SharpDbg.*` packages built by `.github/workflows/publish-opendevelop-packages.yml`.
+
+## Keeping up with upstream
+
+- Rebase the fork's commits onto `upstream/main`; do not merge. While rebasing, drop every fork commit that upstream
+  has superseded, including PRs the maintainer closed after reimplementing them (2026-12-06: modules,
+  breakpointLocations, goto, logpoints, single-thread continue/step, setVariable).
+- The maintainer usually reimplements a contributed feature in his own style and closes the PR rather than merging it.
+  Keep a PR open as long as upstream lacks the feature.
+
+## Fork-only commits that are not offered upstream
+
+Decided 2026-12-06. Commits are named by subject because a rebase changes their hashes. Revisit an entry only when
+upstream's code or interests change.
+
+| Commit (subject) | Why it stays in the fork |
+|---|---|
+| Support Run Without Debugging (noDebug) | Not necessary upstream: without it a noDebug launch is still debugged, only slower. |
+| Report a SHA256 checksum for source files | Optional DAP field; clients work without it. |
+| Add the $pid and $tid evaluation pseudo-variables | Convenience only; upstream logpoints already offer `$PID` and `$TID`. |
+| Follow up dncdbg 1.4: exception conditions, unhandled filter, logpoint tokens | Upstream's exception conditions are deterministic and follow Visual Studio (`!` negates the whole condition); per-type `!` and wildcards are a semantic extension, not a fix. |
+| Honour expressionEvaluationOptions allowToString and showRawValues | vsdbg launch options, not DAP. |
+| Report memoryReference and instructionPointerReference | Upstream has no readMemory/disassemble request that would use them. |
+| Edit and Continue (opt-in support, applyDeltas, delta symbols, apply while running, remap frames, clear remap plans) | Large, and its `sharpdbg/applyDeltas` request is a custom protocol for OpenDevelop's hot reload. |
+| Bind a breakpoint to every generated method on a #line-mapped line | Serves XAML hot reload in OpenDevelop; builds on the EnC symbol overlay. |
+| Let the DAP client supply symbols and disable adapter decompilation | Custom `symbolsNeeded` event and `loadSymbols` request. |
+| Add in-process attach and the Android DAP agent | OpenDevelop's Android/iOS debugging; large, and keeps the fork's callback attach for `debuggerLibraryDirectory`. |
+| Support the DAP restart request | Standard DAP, but about 200 lines across the adapter; offer only after smaller PRs get a response. |
+| Log stuck DAP requests from a dedicated watchdog thread; Log a phase watchdog for slow stackTrace requests | Diagnostic logging for OpenDevelop investigations. |
+| Restore the fork-only loadedSource events and attach process start method | Client-visible behaviour OpenDevelop relies on. |
+| Ignore the non-deterministic memoryReference in variable assertions | Test fix for the fork-only memoryReference. |
+| Keep the fork's OpenDevelop packaging and drop the upstream NuGet workflow; the `iac` workload commits | Fork packaging. |
+| Adapt the fork to upstream's event, breakpoint and eval APIs | Rebase glue for fork-only code. |
+
+## Offered upstream
+
+Open as of 2026-12-06: #66 loadedSources, #70 embedded sources, #71 sourceLink (a custom request, so it may be closed
+and kept here), #74 runtime-async IL 0 thunk (a .NET 11 GA step-in bug upstream's own test shows).
