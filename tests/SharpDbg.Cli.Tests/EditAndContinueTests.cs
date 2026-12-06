@@ -96,7 +96,7 @@ public class EditAndContinueTests(ITestOutputHelper testOutputHelper)
 			var stopped = new TaskCompletionSource<int>();
 			var exited = new TaskCompletionSource();
 			var debugger = new ManagedDebugger(m => testOutputHelper.WriteLine(m)) { EnableEditAndContinue = true };
-			debugger.OnStopped += (tid, _) => stopped.TrySetResult(tid);
+			debugger.OnStopped += (tid, _, _) => stopped.TrySetResult(tid);
 			debugger.OnStopped2 += (tid, _, _, _, _, _) => stopped.TrySetResult(tid);
 			debugger.OnOutput += (s, _) => { lock (output) output.Append(s); };
 			debugger.OnExited += _ => exited.TrySetResult();
@@ -201,7 +201,7 @@ public class EditAndContinueTests(ITestOutputHelper testOutputHelper)
 			var exited = new TaskCompletionSource();
 			var stops = 0;
 			var debugger = new ManagedDebugger(m => testOutputHelper.WriteLine(m)) { EnableEditAndContinue = true };
-			debugger.OnStopped += (_, _) => Interlocked.Increment(ref stops);
+			debugger.OnStopped += (_, _, _) => Interlocked.Increment(ref stops);
 			debugger.OnStopped2 += (_, _, _, _, _, _) => Interlocked.Increment(ref stops);
 			debugger.OnOutput += (s, _) => { lock (output) { output.Append(s); if (output.ToString().Contains("ready")) ready.TrySetResult(); } };
 			debugger.OnExited += _ => exited.TrySetResult();
@@ -306,7 +306,7 @@ public class EditAndContinueTests(ITestOutputHelper testOutputHelper)
 			var exited = new TaskCompletionSource();
 			var stops = 0;
 			var debugger = new ManagedDebugger(m => { testOutputHelper.WriteLine(m); lock (log) log.AppendLine(m); }) { EnableEditAndContinue = true };
-			debugger.OnStopped += (tid, _) => { Interlocked.Increment(ref stops); stopped.TrySetResult(tid); };
+			debugger.OnStopped += (tid, _, _) => { Interlocked.Increment(ref stops); stopped.TrySetResult(tid); };
 			debugger.OnStopped2 += (tid, _, _, _, _, _) => { Interlocked.Increment(ref stops); stopped.TrySetResult(tid); };
 			debugger.OnOutput += (s, _) => { lock (output) output.Append(s); };
 			debugger.OnExited += _ => exited.TrySetResult();
@@ -422,7 +422,7 @@ public class EditAndContinueTests(ITestOutputHelper testOutputHelper)
 			var stopped = new TaskCompletionSource<int>();
 			var exited = new TaskCompletionSource();
 			var debugger = new ManagedDebugger(m => { testOutputHelper.WriteLine(m); lock (log) log.AppendLine(m); }) { EnableEditAndContinue = true };
-			debugger.OnStopped += (tid, _) => stopped.TrySetResult(tid);
+			debugger.OnStopped += (tid, _, _) => stopped.TrySetResult(tid);
 			debugger.OnStopped2 += (tid, _, _, _, _, _) => stopped.TrySetResult(tid);
 			debugger.OnOutput += (s, _) => { lock (output) output.Append(s); };
 			debugger.OnExited += _ => exited.TrySetResult();

@@ -942,7 +942,10 @@ public partial class ManagedDebugger
 			catch (EvalException ex)
 			{
 				_logger?.Invoke($"Exception property '{propertyName}' could not be read: {ex.Message}");
-				return $"<{propertyName} could not be read: {ex.Message}>";
+				const string threwPrefix = "Evaluation threw ";
+				return ex.Message.StartsWith(threwPrefix, StringComparison.Ordinal)
+					? $"<{propertyName} threw {ex.Message[threwPrefix.Length..]}>"
+					: $"<{propertyName} could not be read: {ex.Message}>";
 			}
 			try
 			{
