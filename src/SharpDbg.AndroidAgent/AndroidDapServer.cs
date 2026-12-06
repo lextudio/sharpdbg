@@ -111,7 +111,8 @@ internal sealed class AndroidDapServer : IDapRequestHandler
         SupportsLogPoints = true,
         ExceptionBreakpointFilters = [
             new ExceptionBreakpointsFilter { Filter = "all", Label = "All exceptions" },
-            new ExceptionBreakpointsFilter { Filter = "user-unhandled", Label = "User-unhandled exceptions" }
+            new ExceptionBreakpointsFilter { Filter = "user-unhandled", Label = "User-unhandled exceptions" },
+            new ExceptionBreakpointsFilter { Filter = "unhandled", Label = "Unhandled exceptions", Default = true }
         ]
     };
 
@@ -144,7 +145,7 @@ internal sealed class AndroidDapServer : IDapRequestHandler
                     var funcs = (args["breakpoints"] as JsonArray ?? new()).Select(n => new SharpDbgFunctionBreakpointRequest((string?)n?["name"] ?? "", (string?)n?["condition"], (string?)n?["hitCondition"])).ToArray();
                     return new JsonObject { ["breakpoints"] = new JsonArray(debugger.SetFunctionBreakpoints(funcs).Select(bp => (JsonNode?)Breakpoint(bp, null)).ToArray()) };
                 case "setExceptionBreakpoints":
-                    var filters = (args["filters"] as JsonArray ?? new()).Select(n => new SharpDbgExceptionBreakpointRequest((string?)n switch { "all" => SharpDbgExceptionBreakpointFilter.All, "user-unhandled" => SharpDbgExceptionBreakpointFilter.UserUnhandled, _ => throw new InvalidOperationException("Unknown exception filter.") })).ToArray();
+                    var filters = (args["filters"] as JsonArray ?? new()).Select(n => new SharpDbgExceptionBreakpointRequest((string?)n switch { "all" => SharpDbgExceptionBreakpointFilter.All, "user-unhandled" => SharpDbgExceptionBreakpointFilter.UserUnhandled, "unhandled" => SharpDbgExceptionBreakpointFilter.Unhandled, _ => throw new InvalidOperationException("Unknown exception filter.") })).ToArray();
                     debugger.SetExceptionBreakpoints(filters); return new();
                 case "threads": return new JsonObject { ["threads"] = new JsonArray(debugger.GetThreads().Select(t => (JsonNode?)new JsonObject { ["id"] = t.id, ["name"] = t.name }).ToArray()) };
                 case "stackTrace":

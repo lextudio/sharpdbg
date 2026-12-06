@@ -58,7 +58,18 @@ public partial class ManagedDebugger
 			var (toStringFunction, declaringType) = FindMethodOnType(valueToFormat.ExactType, "ToString", [], false, false) ?? throw new InvalidOperationException($"Could not find ToString on {friendlyTypeName}");
 			var thread = GetThread(threadId);
 			var typeParameters = declaringType?.TypeParameters ?? [];
-			var result = await thread.CreateEval().CallParameterizedFunctionAsync(ProcessRuntimeEventsUntilEvalEvent, EvalStatus, toStringFunction, typeParameters.Length, typeParameters, 1, [valueToFormat], throwOnException: true) ?? throw new InvalidOperationException($"ToString returned no value for {friendlyTypeName}");
+			ICorDebugValue result;
+			try
+			{
+				result = await thread.CreateEval().CallParameterizedFunctionAsync(ProcessRuntimeEventsUntilEvalEvent, EvalStatus, toStringFunction, typeParameters.Length, typeParameters, 1, [valueToFormat], throwOnException: true) ?? throw new InvalidOperationException($"ToString returned no value for {friendlyTypeName}");
+			}
+			catch (EvalException ex)
+			{
+				// An override that throws (an exception whose Message getter throws, say) must not fail the variables or
+				// exceptionInfo request around it: show the type name, as Visual Studio does
+				_logger?.Invoke($"ToString threw for {friendlyTypeName}: {ex.Message}");
+				return (friendlyTypeName, "{" + friendlyTypeName + "}", debuggerProxyTypeName, false);
+			}
 			try
 			{
 				value = result.UnwrapDebugValue() switch

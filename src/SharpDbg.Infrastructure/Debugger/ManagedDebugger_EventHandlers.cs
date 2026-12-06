@@ -585,7 +585,7 @@ public partial class ManagedDebugger
 			}
 			case CorDebugExceptionCallbackType.DEBUG_EXCEPTION_UNHANDLED:
 				_exceptionStates.Remove(threadId);
-				shouldStop = true;
+				shouldStop = ExcludedByUnhandledFilter(exceptionType) is false;
 				breakMode = SharpDbgExceptionBreakMode.Unhandled;
 				break;
 		}
@@ -621,29 +621,12 @@ public partial class ManagedDebugger
 	}
 
 	private bool MatchesExceptionBreakpoint(SharpDbgExceptionBreakpointFilter filter, string exceptionType)
-	{
-		return _exceptionBreakpoints.Any(breakpoint => breakpoint.Filter == filter && MatchesCondition(breakpoint.Condition, exceptionType));
+		=> ExceptionConditionMatcher.Matches(ConditionsOf(filter), exceptionType);
 
-		static bool MatchesCondition(string? condition, string type)
-		{
-			if (string.IsNullOrWhiteSpace(condition)) return true;
-			var typeAsSpan = type.AsSpan();
-			var trimmed = condition.AsSpan().Trim();
-			var exclude = trimmed.StartsWith('!');
-			if (exclude) trimmed = trimmed[1..];
-			var contains = false;
-			foreach (var range in trimmed.SplitAny([',', ' ', '\t', '\r', '\n']))
-			{
-				var entry = trimmed[range].Trim();
-				if (entry.IsEmpty) continue;
+	/// <summary>An unhandled exception stops by default; the 'unhandled' filter can only exclude types with '!' conditions.</summary>
+	private bool ExcludedByUnhandledFilter(string exceptionType)
+		=> ExceptionConditionMatcher.Excludes(ConditionsOf(SharpDbgExceptionBreakpointFilter.Unhandled), exceptionType);
 
-				if (entry.Equals(typeAsSpan, StringComparison.Ordinal))
-				{
-					contains = true;
-					break;
-				}
-			}
-			return exclude ? !contains : contains;
-		}
-	}
+	private IEnumerable<string?> ConditionsOf(SharpDbgExceptionBreakpointFilter filter)
+		=> _exceptionBreakpoints.Where(breakpoint => breakpoint.Filter == filter).Select(breakpoint => breakpoint.Condition);
 }

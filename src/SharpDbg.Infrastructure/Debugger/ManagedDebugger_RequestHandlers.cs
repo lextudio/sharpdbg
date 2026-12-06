@@ -19,7 +19,7 @@ namespace SharpDbg.Infrastructure.Debugger;
 public record SharpDbgBreakpointRequest(int Line, string? Condition = null, string? HitCondition = null, int? Column = null, string? LogMessage = null);
 public record SharpDbgFunctionBreakpointRequest(string Name, string? Condition = null, string? HitCondition = null);
 public record SharpDbgExceptionBreakpointRequest(SharpDbgExceptionBreakpointFilter Filter, string? Condition = null);
-public enum SharpDbgExceptionBreakpointFilter { All, UserUnhandled }
+public enum SharpDbgExceptionBreakpointFilter { All, UserUnhandled, Unhandled }
 
 public partial class ManagedDebugger
 {
@@ -892,10 +892,18 @@ public partial class ManagedDebugger
 			List<ExceptionInfo.ExceptionDetails> innerException = [];
 			if (depth < MaxInnerExceptionDepth)
 			{
-				var innerValue = await GetExceptionProperty(exception, "InnerException");
+				ICorDebugValue? innerValue = null;
 				try
 				{
-					if (innerValue is not ICorDebugReferenceValue { IsNull: true }) innerException.Add(await GetExceptionDetails(innerValue, depth + 1));
+					innerValue = await GetExceptionProperty(exception, "InnerException");
+				}
+				catch (EvalException ex)
+				{
+					_logger?.Invoke($"Exception property 'InnerException' could not be read: {ex.Message}");
+				}
+				try
+				{
+					if (innerValue is not null and not ICorDebugReferenceValue { IsNull: true }) innerException.Add(await GetExceptionDetails(innerValue, depth + 1));
 				}
 				finally
 				{
@@ -923,13 +931,27 @@ public partial class ManagedDebugger
 				?? throw new InvalidOperationException($"Exception property '{propertyName}' returned no value");
 		}
 
+		// A getter that throws (an overridden Message, say) must not fail the whole request: that one detail says why instead
 		async Task<string> GetExceptionPropertyValue(ICorDebugValue exception, string propertyName)
 		{
-			var propertyValue = await GetExceptionProperty(exception, propertyName);
+			ICorDebugValue propertyValue;
 			try
 			{
-				var (_, value, _, _) = await GetValueForCorDebugValueAsync(propertyValue, threadId, frameStackDepth, false);
-				return value;
+				propertyValue = await GetExceptionProperty(exception, propertyName);
+			}
+			catch (EvalException ex)
+			{
+				_logger?.Invoke($"Exception property '{propertyName}' could not be read: {ex.Message}");
+				return $"<{propertyName} could not be read: {ex.Message}>";
+			}
+			try
+			{
+				var (typeName, value, _, _) = await GetValueForCorDebugValueAsync(propertyValue, threadId, frameStackDepth, false);
+				// When the getter throws, the evaluation hands back the exception it threw instead of the property's value
+				var isThrownException = propertyName is not "HResult"
+					&& propertyValue.UnwrapDebugValue() is not ICorDebugStringValue
+					&& propertyValue is not ICorDebugReferenceValue { IsNull: true };
+				return isThrownException ? $"<{propertyName} threw {typeName}>" : value;
 			}
 			finally
 			{
