@@ -97,6 +97,22 @@ public partial class ModuleMetadataReader : IDisposable
 		catch { return null; }
 	}
 
+	/// <summary>
+	/// Load the copy a directory has of a module, if it is the same build as the one the debuggee loaded
+	/// </summary>
+	/// <param name="reportedName">The runtime's name for the module, on Android without a folder and the .dll extension</param>
+	/// <param name="getLoadedMvid">The MVID of the loaded module, only read when there is a file to compare it with</param>
+	public static (ModuleMetadataReader Reader, string Path)? TryLoadMatchingModuleFile(string directory, string reportedName, Func<Guid?> getLoadedMvid)
+	{
+		var name = Path.GetFileName(reportedName);
+		if (string.IsNullOrEmpty(name)) return null;
+		var path = Path.Combine(directory, name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ? name : name + ".dll");
+		if (TryLoad(path) is not { } reader) return null;
+		if (getLoadedMvid() == reader.Mvid) return (reader, path);
+		reader.Dispose();
+		return null;
+	}
+
 	public bool TryLoadSymbols(string pdbPath)
 	{
 		if (!File.Exists(pdbPath)) return false;

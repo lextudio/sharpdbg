@@ -117,12 +117,16 @@ public partial class ManagedDebugger
 	public EvalStatus EvalStatus { get; }
 
 	private Task? _runtimeEventCallbackProcessing;
+	private readonly string? _moduleDirectory;
 	private readonly Channel<CorDebugManagedCallbackEventArgs> _runtimeEventChannel;
 	public readonly AsyncLock DapRequestAndRuntimeEventLock = new();
 
-	public ManagedDebugger(Action<string>? logger = null)
+	/// <param name="moduleDirectory">Where copies of the debuggee's assemblies and symbols are, when it does not load them from files
+	/// itself: an Android app has them inside its APK</param>
+	public ManagedDebugger(Action<string>? logger = null, string? moduleDirectory = null)
 	{
 		_logger = logger;
+		_moduleDirectory = moduleDirectory;
 		_breakpointManager = new BreakpointManager();
 		_variableManager = new VariableManager();
 		_frameReferenceManager = new FrameReferenceManager();
@@ -797,6 +801,18 @@ public partial class ManagedDebugger
 	}
 
 	internal IReadOnlyCollection<ModuleInfo> AllModules => _modules.Values;
+
+	/// The debugger's own core library, or the debuggee's when the debugger is compiled ahead of time and has no such file
+	internal string GetCoreLibPathForCompilation()
+	{
+#pragma warning disable IL3000 // An empty location is what is tested for
+		var ownCoreLib = typeof(object).Assembly.Location;
+#pragma warning restore IL3000
+		if (string.IsNullOrEmpty(ownCoreLib) is false) return ownCoreLib;
+		return AllModules.FirstOrDefault(module => module.ModuleName is "System.Private.CoreLib.dll" && File.Exists(module.ModulePath))?.ModulePath
+			?? throw new InvalidOperationException("Evaluating an expression needs the file of the debuggee's System.Private.CoreLib.dll");
+	}
+
 	internal ModuleInfo GetModuleInfoForModule(ICorDebugModule module) => _modules[module.BaseAddress];
 
 	internal ICorDebugValue? GetCurrentException(ThreadId threadId)

@@ -29,7 +29,7 @@ internal sealed class AndroidDapServer : IDapRequestHandler
         this.token = Encoding.UTF8.GetBytes(token);
         this.factory = factory;
         this.ready = ready;
-        debugger = new ManagedDebugger(message => Profiler.Log(4, "SharpDbg", message));
+        debugger = new ManagedDebugger(message => Profiler.Log(4, "SharpDbg", message), modules);
         debugger.OnStopped += (thread, reason, ids) => Event("stopped", new JsonObject { ["threadId"] = thread, ["reason"] = reason, ["allThreadsStopped"] = true, ["hitBreakpointIds"] = ids is null ? null : new JsonArray(ids.Select(id => (JsonNode?)JsonValue.Create(id)).ToArray()) });
         debugger.OnStopped2 += (thread, file, line, column, reason, ids) => Event("stopped", new JsonObject { ["threadId"] = thread, ["reason"] = reason, ["allThreadsStopped"] = true, ["source"] = Source(file), ["line"] = OutLine(line), ["column"] = OutColumn(column), ["hitBreakpointIds"] = ids is null ? null : new JsonArray(ids.Select(id => (JsonNode?)JsonValue.Create(id)).ToArray()) });
         debugger.OnBreakpointChanged += (bp, hitMessage) => Event("breakpoint", new JsonObject { ["reason"] = "changed", ["breakpoint"] = Breakpoint(bp, hitMessage) });
@@ -147,6 +147,8 @@ internal sealed class AndroidDapServer : IDapRequestHandler
                 case "setExceptionBreakpoints":
                     var filters = (args["filters"] as JsonArray ?? new()).Select(n => new SharpDbgExceptionBreakpointRequest((string?)n switch { "all" => SharpDbgExceptionBreakpointFilter.All, "user-unhandled" => SharpDbgExceptionBreakpointFilter.UserUnhandled, "unhandled" => SharpDbgExceptionBreakpointFilter.Unhandled, _ => throw new InvalidOperationException("Unknown exception filter.") })).ToArray();
                     debugger.SetExceptionBreakpoints(filters); return new();
+                case "modules": return new JsonObject { ["modules"] = new JsonArray(debugger.GetModules(null, null).Modules.Select(m => (JsonNode?)new JsonObject { ["id"] = m.Id, ["name"] = m.ModuleName, ["path"] = m.ModulePath, ["isUserCode"] = m.IsUserCode, ["symbolStatus"] = m.MetadataReader.HasSymbols ? "Symbols loaded." : "No symbols loaded." }).ToArray()) };
+                case "loadedSources": return new JsonObject { ["sources"] = new JsonArray(debugger.GetLoadedSources().Select(s => (JsonNode?)Source(s)).ToArray()) };
                 case "threads": return new JsonObject { ["threads"] = new JsonArray(debugger.GetThreads().Select(t => (JsonNode?)new JsonObject { ["id"] = t.id, ["name"] = t.name }).ToArray()) };
                 case "stackTrace":
                     var frames = debugger.GetStackTrace(RequiredInt(args, "threadId"), (int?)args["startFrame"] ?? 0, (int?)args["levels"]);

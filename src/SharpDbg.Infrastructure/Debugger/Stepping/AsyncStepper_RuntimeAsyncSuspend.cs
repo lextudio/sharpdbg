@@ -99,5 +99,5 @@ public partial class AsyncStepper
 	}
 
 	private ICorDebugModule? CoreLibModule() =>
-		_modules.Values.Select(module => module.Module).FirstOrDefault(module => module.Name.EndsWith(CoreLibName, StringComparison.OrdinalIgnoreCase));
+		_modules.Values.FirstOrDefault(module => module.ModuleName.Equals(CoreLibName, StringComparison.OrdinalIgnoreCase))?.Module;
 }
