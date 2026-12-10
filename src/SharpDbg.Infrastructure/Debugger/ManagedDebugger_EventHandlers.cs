@@ -85,6 +85,9 @@ public partial class ManagedDebugger
 		Continue();
 	}
 
+	private static Guid? GetModuleMvid(ICorDebugModule module) =>
+		module.GetMetaDataInterface<IMetaDataImport>().TryGetScopeProps(new char[1], 1, out _, out var mvid) is >= Cor.S_OK ? mvid : null;
+
 	private void HandleModuleLoaded(object? sender, LoadModuleCorDebugManagedCallbackEventArgs loadModuleCorDebugManagedCallbackEventArgs)
 	{
 		var corModule = loadModuleCorDebugManagedCallbackEventArgs.Module;
@@ -97,7 +100,14 @@ public partial class ManagedDebugger
 		ModuleMetadataReader? metadataReader = null;
 		try
 		{
-			if (corModule.IsInMemory)
+			if (_moduleDirectory is not null && ModuleMetadataReader.TryLoadMatchingModuleFile(_moduleDirectory, modulePath, () => GetModuleMvid(corModule)) is { } copy)
+			{
+				// From here on the module is its copy: the runtime's name for it may have neither a folder nor the .dll extension
+				metadataReader = copy.Reader;
+				modulePath = copy.Path;
+				moduleName = Path.GetFileName(modulePath);
+			}
+			else if (corModule.IsInMemory)
 			{
 				var size = corModule.Size;
 				var baseAddress2 = corModule.BaseAddress;

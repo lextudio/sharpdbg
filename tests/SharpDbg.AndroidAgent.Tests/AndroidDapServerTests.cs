@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Text;
 using System.Text.Json.Nodes;
 
@@ -78,6 +79,16 @@ public sealed class AndroidDapServerTests
         Assert.Throws<ArgumentException>(() => new AndroidDapServer(Stream.Null, token!, Path.GetTempPath(), () => throw new InvalidOperationException(), () => { }));
     }
 
+    // An Android app's assemblies are inside its APK: without the folder of their copies no breakpoint binds.
+    [Fact]
+    public void DebuggerGetsTheModuleDirectory()
+    {
+        var server = new AndroidDapServer(Stream.Null, "secret", "/data/modules", () => throw new InvalidOperationException("not attached"), () => { });
+        const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+        var debugger = typeof(AndroidDapServer).GetField("debugger", Private)!.GetValue(server)!;
+        Assert.Equal("/data/modules", debugger.GetType().GetField("_moduleDirectory", Private)!.GetValue(debugger));
+    }
+
     [Theory]
     [InlineData(true, 5)]
     [InlineData(false, 4)]
@@ -94,7 +105,7 @@ public sealed class AndroidDapServerTests
         var initialize = await Request(stream, 1, "initialize", new JsonObject { ["linesStartAt1"] = oneBased, ["columnsStartAt1"] = oneBased });
         Assert.True((bool?)initialize["success"]);
         var filters = initialize["body"]!["exceptionBreakpointFilters"]!.AsArray().Select(f => (string?)f!["filter"]).ToArray();
-        Assert.Equal(["all", "user-unhandled"], filters);
+        Assert.Equal(["all", "user-unhandled", "unhandled"], filters);
         Assert.True((bool?)(await Request(stream, 2, "attach", new JsonObject { ["sessionToken"] = "secret" }))["success"]);
         // The debugger is 1-based internally. A 0-based client sends and expects back line - 1.
         var response = await Request(stream, 3, "setBreakpoints", new JsonObject {

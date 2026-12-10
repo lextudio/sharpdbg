@@ -328,7 +328,7 @@ public partial class ManagedDebugger
 			var function = ilFrame.Function;
 			if (_modules.TryGetValue(function.Module.BaseAddress, out var module) is false) return Rejected($"0x{(int)function.Token:X} in an unknown module");
 			// The runtime's own code between the thunk and the stop
-			if (module.Module.Name.EndsWith("System.Private.CoreLib.dll", StringComparison.OrdinalIgnoreCase))
+			if (module.ModuleName.Equals("System.Private.CoreLib.dll", StringComparison.OrdinalIgnoreCase))
 			{
 				callee = function;
 				continue;

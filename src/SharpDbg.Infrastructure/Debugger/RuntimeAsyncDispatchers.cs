@@ -69,5 +69,5 @@ internal sealed class RuntimeAsyncDispatchers(Dictionary<CORDB_ADDRESS, ModuleIn
 	}
 
 	private ICorDebugModule? CoreLib() =>
-		modules.Values.Select(module => module.Module).FirstOrDefault(module => module.Name.EndsWith(CoreLibName, StringComparison.OrdinalIgnoreCase));
+		modules.Values.FirstOrDefault(module => module.ModuleName.Equals(CoreLibName, StringComparison.OrdinalIgnoreCase))?.Module;
 }

@@ -233,7 +233,7 @@ public partial class AsyncStepper
 			const string className = "System.Threading.Tasks.Task";
 			const string methodName = "NotifyDebuggerOfWaitCompletion";
 
-			var targetModule = _modules.Values.Select(module => module.Module).FirstOrDefault(module => module.Name.EndsWith(assemblyName, StringComparison.OrdinalIgnoreCase));
+			var targetModule = _modules.Values.FirstOrDefault(module => module.ModuleName.Equals(assemblyName, StringComparison.OrdinalIgnoreCase))?.Module;
 			if (targetModule is null) return null;
 
 			// TODO: This doesn't need to be looked up every time
