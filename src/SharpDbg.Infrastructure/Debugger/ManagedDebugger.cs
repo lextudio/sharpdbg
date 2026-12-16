@@ -25,6 +25,7 @@ public partial class ManagedDebugger
 
 	private string? _debuggerLibraryDirectory;
 	private bool _continueStoppedProcess;
+	private int? _resumeThreadId; // Windows: the main thread of a process the client created suspended
 	private int? _attachedProcessId;
 	private bool _noDebug;
 	private Process? _noDebugProcess;
@@ -35,6 +36,34 @@ public partial class ManagedDebugger
 
 	[DllImport("libc", EntryPoint = "kill", SetLastError = true)]
 	private static extern int SendSignal(int pid, int signal);
+
+	[DllImport("kernel32.dll", SetLastError = true)]
+	private static extern IntPtr OpenThread(uint access, [MarshalAs(UnmanagedType.Bool)] bool inheritHandle, uint threadId);
+
+	[DllImport("kernel32.dll", SetLastError = true)]
+	private static extern int ResumeThread(IntPtr thread);
+
+	[DllImport("kernel32.dll")]
+	[return: MarshalAs(UnmanagedType.Bool)]
+	private static extern bool CloseHandle(IntPtr handle);
+
+	// A process created suspended (a packaged app under IPackageDebugSettings stays so until a debugger resumes its thread) is
+	// resumed here, after the runtime-startup registration, so no startup is lost.
+	private void ResumeSuspendedThread(int threadId)
+	{
+		const uint ThreadSuspendResume = 0x0002;
+		var handle = OpenThread(ThreadSuspendResume, false, (uint)threadId);
+		if (handle == IntPtr.Zero)
+			throw new InvalidOperationException($"Could not open thread {threadId} to resume it (error {Marshal.GetLastPInvokeError()})");
+		try
+		{
+			// A thread of a process created suspended can carry a suspend count above one.
+			int previous;
+			while ((previous = ResumeThread(handle)) > 1) { }
+			_logger?.Invoke($"Resumed thread {threadId} (previous suspend count {previous})");
+		}
+		finally { CloseHandle(handle); }
+	}
 
 	private void ContinueStoppedProcess(int processId)
 	{
@@ -270,6 +299,7 @@ public partial class ManagedDebugger
 			started = ClrDebugExtensions.RegisterForRuntimeStartup(processId,
 				onStartup: corDebug => AttachAtRuntimeStartup(corDebug, processId), debuggerLibraryDirectory: _debuggerLibraryDirectory);
 			if (_continueStoppedProcess) ContinueStoppedProcess(processId);
+			if (_resumeThreadId is { } resumeThreadId) ResumeSuspendedThread(resumeThreadId);
 		}
 		catch (Exception ex)
 		{

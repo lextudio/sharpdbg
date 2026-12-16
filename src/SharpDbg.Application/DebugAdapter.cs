@@ -642,12 +642,16 @@ public class DebugAdapter : IDapRequestHandler
 			var continueStoppedProcess = GetConfigValue<bool?>(config, "continueStoppedProcess") ?? false;
 			if (continueStoppedProcess && !OperatingSystem.IsMacOS())
 				return new DapError("Failed to attach: continueStoppedProcess is supported on macOS only");
+			// Windows: the main thread of a process the client created suspended; resumed once attach is registered.
+			var resumeThreadId = GetConfigValue<int?>(config, "resumeThreadId");
+			if (resumeThreadId is not null && !OperatingSystem.IsWindows())
+				return new DapError("Failed to attach: resumeThreadId is supported on Windows only");
 			_lastLaunchInfo = null;
 			_lastJustMyCode = justMyCode;
 			_lastAttachProcessId = remoteAttachInfo is null ? processId.Value : null;
 			_lastAttachDebuggerLibraryDirectory = remoteAttachInfo is null ? debuggerLibraryDirectory : null;
 			_lastRemoteAttachInfo = remoteAttachInfo;
-			if (remoteAttachInfo is null) _debugger.Attach(processId.Value, justMyCode, debuggerLibraryDirectory, continueStoppedProcess);
+			if (remoteAttachInfo is null) _debugger.Attach(processId.Value, justMyCode, debuggerLibraryDirectory, continueStoppedProcess, resumeThreadId);
 			else _debugger.AttachRemote(remoteAttachInfo, justMyCode);
 			return new AttachResponse();
 		});

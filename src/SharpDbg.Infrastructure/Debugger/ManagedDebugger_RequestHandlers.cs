@@ -35,6 +35,7 @@ public partial class ManagedDebugger
 		// A launch through the terminal attaches through StartAttach; it must not inherit an earlier attach's options.
 		_debuggerLibraryDirectory = null;
 		_continueStoppedProcess = false;
+		_resumeThreadId = null;
 		_entryBreakpoint = launchInfo.StopAtEntry ? EntryBreakpointState.Armed.Instance : EntryBreakpointState.NotRequested.Instance;
 		_session = new SessionState.LaunchRequested(launchInfo);
 	}
@@ -195,11 +196,12 @@ public partial class ManagedDebugger
 	/// <summary>
 	/// Store process ID for later attach (actual attach happens in ConfigurationDone)
 	/// </summary>
-	public void Attach(int processId, bool justMyCode, string? debuggerLibraryDirectory = null, bool continueStoppedProcess = false)
+	public void Attach(int processId, bool justMyCode, string? debuggerLibraryDirectory = null, bool continueStoppedProcess = false, int? resumeThreadId = null)
 	{
 		EnsureSessionNotStarted();
 		_debuggerLibraryDirectory = debuggerLibraryDirectory;
 		_continueStoppedProcess = continueStoppedProcess;
+		_resumeThreadId = resumeThreadId;
 		_logger?.Invoke($"Storing attach target: {processId}");
 		_justMyCode = justMyCode;
 		_entryBreakpoint = EntryBreakpointState.NotRequested.Instance;
