@@ -10,12 +10,12 @@ name: Publish OpenDevelop packages
 # this workflow printed.
 
 on:
-  # This fork keeps its work on main, which is also where workflow_dispatch can reach it. The
-  # workflow file itself is deliberately not in the path filter: editing the pipeline must not
-  # publish a new package version.
+  # This fork keeps its work on opendevelop, its default branch, which is also where
+  # workflow_dispatch can reach it. The workflow file itself is deliberately not in the path
+  # filter: editing the pipeline must not publish a new package version.
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [opendevelop]
     paths:
       - 'src/**'
       - 'iac/**'

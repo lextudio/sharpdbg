@@ -5,7 +5,9 @@ This is the LeXtudio fork of `MattParkerDev/sharpdbg` (remote `upstream`). OpenD
 
 ## Keeping up with upstream
 
-- Rebase the fork's commits onto `upstream/main`; do not merge. While rebasing, drop every fork commit that upstream
+- The fork's work lives on `opendevelop`, the default branch; there is no fork `main`. Branches named `pr/*` carry
+  pull requests offered upstream and are rebased on their own.
+- Rebase `opendevelop` onto `upstream/main`; do not merge. While rebasing, drop every fork commit that upstream
   has superseded, including PRs the maintainer closed after reimplementing them (2026-12-06: modules,
   breakpointLocations, goto, logpoints, single-thread continue/step, setVariable).
 - The maintainer usually reimplements a contributed feature in his own style and closes the PR rather than merging it.
