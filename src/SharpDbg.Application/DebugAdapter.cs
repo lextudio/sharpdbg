@@ -518,7 +518,7 @@ public class DebugAdapter : IDapRequestHandler
 			SupportsExceptionInfoRequest = true,
 			SupportsExceptionFilterOptions = true,
 			SupportsStepInTargetsRequest = false,
-			SupportsGotoTargetsRequest = false,
+			SupportsGotoTargetsRequest = true,
 			SupportsRestartRequest = true,
 			SupportsLoadedSourcesRequest = true,
 			// SharpDbg-specific: launch/attach decompileExternalCode, the symbolsNeeded event and the loadSymbols request.

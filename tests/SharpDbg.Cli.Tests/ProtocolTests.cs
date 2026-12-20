@@ -26,6 +26,21 @@ public class ProtocolTests(ITestOutputHelper testOutputHelper)
 	}
 
 	[Fact]
+	public void Initialize_AdvertisesTheImplementedOptionalRequests()
+	{
+		var (input, output, adapter) = SharpDbgInMemory.NewDebugAdapterStreams();
+		using var _ = adapter;
+		using var host = DebugAdapterProcessHelper.GetDebugProtocolHost(input, output, testOutputHelper);
+		host.Run();
+
+		var capabilities = host.SendRequestSync(DebugAdapterProcessHelper.GetInitializeRequest());
+		// Clients such as VS Code offer Set Next Statement only when the adapter says it has gotoTargets and goto
+		capabilities.SupportsGotoTargetsRequest.Should().BeTrue();
+		capabilities.SupportsSetVariable.Should().BeTrue();
+		capabilities.SupportsLoadedSourcesRequest.Should().BeTrue();
+	}
+
+	[Fact]
 	public void ApplyDeltasRequest_ReportsValidationAndEngineFailuresAsDapErrors()
 	{
 		var (input, output, adapter) = SharpDbgInMemory.NewDebugAdapterStreams();
