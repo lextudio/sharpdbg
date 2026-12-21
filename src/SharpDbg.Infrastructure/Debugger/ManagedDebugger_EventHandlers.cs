@@ -77,6 +77,7 @@ public partial class ManagedDebugger
 		var corThread = exitThreadCorDebugManagedCallbackEventArgs.Thread;
 		var threadId = new ThreadId(corThread.Id);
 		_threads.Remove(corThread.Id);
+		_frozenThreads.Remove(corThread.Id);
 		_exceptionStates.Remove(threadId);
 		_exceptionBreakModes.Remove(threadId);
 		// The thread running alone is gone, so nothing could ever stop the debuggee: the other threads run again
@@ -257,6 +258,12 @@ public partial class ManagedDebugger
 		if (_run is RunState.Evaluating)
 		{
 			Continue();
+			return;
+		}
+
+		if (await TryHandleReturnValueBreakpoint(breakpointCorDebugManagedCallbackEventArgs.Thread, breakpoint))
+		{
+			ContinueWithVariableClear();
 			return;
 		}
 
@@ -442,6 +449,7 @@ public partial class ManagedDebugger
 				return;
 			}
 		}
+		if (stepCompleteEventArgs.Reason is CorDebugStepReason.STEP_RETURN) await AddReturnValueOfLeftMethod(corThread);
 		var ilFrame = (ICorDebugILFrame)corThread.ActiveFrame;
 		// A step waiting for an await's yield breakpoint did not reach it, so the step over the await ends here too
 		EndStep();

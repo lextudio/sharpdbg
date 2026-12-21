@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using SharpDbg.Application.Protocol;
 using SharpDbg.Cli.Tests.Helpers;
 using SharpDbg.DapProtocol;
 
@@ -126,6 +127,46 @@ public class SingleThreadExecutionTests(ITestOutputHelper testOutputHelper)
 		var continuedEvent = host.ReceivedEvents.OfType<ContinuedEvent>().Should().ContainSingle().Subject;
 		continuedEvent.ThreadId.Should().Be(threadId);
 		continuedEvent.AllThreadsContinued.Should().NotBe(true);
+	}
+
+	[Fact]
+	public async Task SetThreadsFrozen_KeepsTheThreadSuspendedUntilItIsThawed()
+	{
+		var (host, adapter, p2, threadId) = await StartAtLine(FirstLine);
+		using var _ = adapter;
+		using var __ = new ProcessKiller(p2);
+		using var ___ = host;
+
+		var workerId = host.SendRequestSync(new ThreadsArguments()).Threads.Single(thread => thread.Name == "SingleThreadExecutionWorker").Id;
+		SetFrozen(workerId, true).Should().Equal(workerId);
+		var count = ReadWorkerCounter(host, threadId);
+
+		// Every other thread runs, also after a single-thread step and an evaluation, which set the states of all threads
+		await StepAndCompare(SecondLine, singleThread: false, workerRuns: false);
+		await StepAndCompare(ThirdLine, singleThread: true, workerRuns: false);
+		host.Evaluate(host.GetTopStackFrame(threadId).Id, "Increment(1)").Result.Should().Be("2");
+		await StepAndCompare(IncrementCallLine, singleThread: false, workerRuns: false);
+
+		// A frozen thread cannot step or run alone
+		(host.SendRequest(new NextArguments { ThreadId = workerId }) is DapError).Should().BeTrue();
+		(host.SendRequest(new ContinueArguments { ThreadId = workerId, SingleThread = true }) is DapError).Should().BeTrue();
+		(host.SendRequest(new SetThreadsFrozenArguments { ThreadIds = [1], Frozen = true }) is DapError).Should().BeTrue("there is no such thread");
+
+		SetFrozen(workerId, false).Should().BeEmpty();
+		await StepAndCompare(WaitForWorkerLine, singleThread: false, workerRuns: null);
+		// Ends once the worker has counted
+		await StepAndCompare(StopWorkerLine, singleThread: false, workerRuns: true);
+
+		IReadOnlyList<int> SetFrozen(int id, bool frozen) => host.SendRequestSync(new SetThreadsFrozenArguments { ThreadIds = [id], Frozen = frozen }).FrozenThreadIds;
+
+		async Task StepAndCompare(int line, bool singleThread, bool? workerRuns)
+		{
+			host.WithStepOverRequest(threadId, singleThread: singleThread);
+			(await host.WaitForStoppedEvent()).ReadStopInfo().line.Should().Be(line);
+			var newCount = ReadWorkerCounter(host, threadId);
+			if (workerRuns is { } runs) (newCount > count).Should().Be(runs, $"the worker counted from {count} to {newCount} at line {line}");
+			count = newCount;
+		}
 	}
 
 	private async Task<(DebugProtocolHost Host, IDisposable Adapter, System.Diagnostics.Process Debuggee, int ThreadId)> StartAtLine(params int[] breakpointLines)

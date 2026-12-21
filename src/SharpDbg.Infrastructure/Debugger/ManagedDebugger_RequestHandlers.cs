@@ -285,6 +285,7 @@ public partial class ManagedDebugger
 			_logger?.Invoke("Ignoring the continue, as the debuggee is not stopped");
 			return OtherThreadsSuspended is false;
 		}
+		if (singleThread) ThrowIfFrozen(threadId);
 		ContinueFromStop(threadId, singleThread);
 		return OtherThreadsSuspended is false;
 	}
@@ -658,16 +659,29 @@ public partial class ManagedDebugger
 		Marshal.ThrowExceptionForHR(ilFrame.TryEnumerateArguments(out var arguments));
 		var thread = GetThread(threadId);
 		var hasCurrentException = thread.TryGetCurrentException(out _) is Cor.S_OK;
-		if (localVariables.Count is 0 && arguments.Count is 0 && !hasCurrentException) return result;
-
-		// can this just be the same reference?
-		var localsRef = _variableManager.CreateReference(new VariablesReference(StoredReferenceKind.Scope, null, threadId, frameStackDepth, null));
-		result.Add(new ScopeInfo
+		if (localVariables.Count is not 0 || arguments.Count is not 0 || hasCurrentException)
 		{
-			Name = "Locals",
-			VariablesReference = localsRef,
-			Expensive = false
-		});
+			// can this just be the same reference?
+			var localsRef = _variableManager.CreateReference(new VariablesReference(StoredReferenceKind.Scope, null, threadId, frameStackDepth, null));
+			result.Add(new ScopeInfo
+			{
+				Name = "Locals",
+				VariablesReference = localsRef,
+				Expensive = false
+			});
+		}
+
+		// Last, as clients expand the first scope
+		if (frameStackDepth.Value is 0 && threadId.Value == _returnValuesThreadId && _returnValues.Count is not 0)
+		{
+			result.Add(new ScopeInfo
+			{
+				Name = "Return Value",
+				VariablesReference = _variableManager.CreateReference(new VariablesReference(StoredReferenceKind.ReturnValues, null, threadId, frameStackDepth, null)),
+				Expensive = false,
+				IsReturnValue = true
+			});
+		}
 		return result;
 	}
 
@@ -718,6 +732,10 @@ public partial class ManagedDebugger
 				var objectValue = variablesReference.ObjectValue!.UnwrapDebugValueToObject();
 				await AddMembersAndStaticPseudoVariable(variablesReference.ObjectValue!, objectValue.ExactType, variablesReference.ThreadId, variablesReference.FrameStackDepth, result);
 			}
+			else if (variablesReference.ReferenceKind is StoredReferenceKind.ReturnValues)
+			{
+				await AddReturnValues(result, variablesReference.ThreadId, variablesReference.FrameStackDepth);
+			}
 			else if (variablesReference.ReferenceKind is StoredReferenceKind.EnumerableResults)
 			{
 				await AddEnumerableResults(variablesReference, result);
@@ -756,7 +774,7 @@ public partial class ManagedDebugger
 	{
 		var thread = GetThread(threadId);
 
-		var evalContext = new CompiledExpressionEvaluationContext(thread, threadId, frameStackDepth) { BoundVariable = boundVariable };
+		var evalContext = new CompiledExpressionEvaluationContext(thread, threadId, frameStackDepth) { Aliases = boundVariable is null ? await GetAliases(expression, thread) : [boundVariable, .. await GetAliases(expression, thread)] };
 		ArgumentNullException.ThrowIfNull(_expressionEvaluator);
 		using var result = await _expressionEvaluator.Evaluate(expression, evalContext);
 

@@ -67,6 +67,7 @@ public partial class ManagedDebugger
 			return;
 		}
 		// Fail the request, so the client is told, rather than answering as if the step had started
+		ThrowIfFrozen(threadId);
 		var thread = GetThread(new ThreadId(threadId));
 		if (thread.ActiveFrame is not ICorDebugILFrame) throw new InvalidOperationException("Active frame is not an IL frame");
 		if (_step is not StepState.Idle) throw new InvalidOperationException("A step operation is already in progress");
@@ -74,7 +75,16 @@ public partial class ManagedDebugger
 		_singleThreadStep = singleThread;
 		_steppingInto = target;
 		StartStep(await _asyncStepper.TryCreateAsyncStep(thread, stepType) ?? new StepState.Simple(CreateStepper(thread, stepType)));
-		ContinueFromStop(threadId, singleThread);
+		if (stepType is not StepType.StepOut) TryWatchReturnValues(thread, stepType);
+		try
+		{
+			ContinueFromStop(threadId, singleThread);
+		}
+		catch
+		{
+			EndReturnValueWatch();
+			throw;
+		}
 	}
 
 	/// <summary>

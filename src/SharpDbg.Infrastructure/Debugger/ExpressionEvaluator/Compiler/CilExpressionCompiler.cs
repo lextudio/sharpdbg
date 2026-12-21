@@ -93,7 +93,7 @@ internal sealed class CilExpressionCompiler(ManagedDebugger debugger)
 		_intrinsicMethodsReference ??= MetadataReference.CreateFromImage(CreateIntrinsicMethodsAssembly(debugger.GetCoreLibPathForCompilation()));
 
 	private const int CacheCapacity = 256;
-	private readonly record struct CompileCacheKey(int ModuleVersion, CompileContextKind ContextKind, CORDB_ADDRESS Module, int Token, int IlOffset, string Expression, bool HasException, string? BoundVariable);
+	private readonly record struct CompileCacheKey(int ModuleVersion, CompileContextKind ContextKind, CORDB_ADDRESS Module, int Token, int IlOffset, string Expression, bool HasException, string? Aliases);
 	private enum CompileContextKind { Method, Type }
 	private readonly Dictionary<CompileCacheKey, CacheEntry> _compileCache = new();
 	private readonly LinkedList<CompileCacheKey> _compileLru = new();
@@ -136,7 +136,7 @@ internal sealed class CilExpressionCompiler(ManagedDebugger debugger)
 		var diagnostics = DiagnosticBag.GetInstance();
 		try
 		{
-			var aliases = GetAliases(hasException, context.BoundVariable);
+			var aliases = GetAliases(hasException, context.Aliases);
 			var result = evaluationContext.CompileExpression(
 				expression,
 				DkmEvaluationFlags.TreatAsExpression,
@@ -191,7 +191,7 @@ internal sealed class CilExpressionCompiler(ManagedDebugger debugger)
 			EvaluationContextBase.NormalizeILOffset((uint)frame.IP.pnOffset),
 			expression,
 			hasException,
-			context.BoundVariable is { } boundVariable ? $"{boundVariable.Name}:{boundVariable.AssemblyQualifiedTypeName}" : null);
+			context.Aliases.Count is 0 ? null : string.Join('|', context.Aliases.Select(alias => $"{alias.Name}:{alias.AssemblyQualifiedTypeName}")));
 	}
 
 	private bool TryGetCachedCompiled(CompileCacheKey key, out CompiledEvaluationMethod result)
@@ -229,12 +229,12 @@ internal sealed class CilExpressionCompiler(ManagedDebugger debugger)
 		_metadataBlocksCache.Clear();
 	}
 
-	private static ImmutableArray<Alias> GetAliases(bool hasException, EvaluationAlias? boundVariable)
+	private static ImmutableArray<Alias> GetAliases(bool hasException, IReadOnlyList<EvaluationAlias> evaluationAliases)
 	{
 		var aliases = ImmutableArray.CreateBuilder<Alias>();
 		if (hasException) aliases.Add(new Alias(DkmClrAliasKind.Exception, "Error", "$exception", typeof(Exception).AssemblyQualifiedName!, Guid.Empty, null!));
 		// Compiled as a 'ref' to the interpreter's synthetic variable of the same name, see CilInterpreter
-		if (boundVariable is not null) aliases.Add(new Alias(DkmClrAliasKind.Variable, boundVariable.Name, boundVariable.Name, boundVariable.AssemblyQualifiedTypeName, Guid.Empty, null!));
+		foreach (var alias in evaluationAliases) aliases.Add(new Alias(DkmClrAliasKind.Variable, alias.Name, alias.Name, alias.AssemblyQualifiedTypeName, Guid.Empty, null!));
 		return aliases.ToImmutable();
 	}
 

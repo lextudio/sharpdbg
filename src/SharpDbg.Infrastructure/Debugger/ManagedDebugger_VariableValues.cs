@@ -28,6 +28,8 @@ public partial class ManagedDebugger
 		Guard.Against.Null(corDebugValue);
 		var resolvedValue = ResolveCorDebugValue(corDebugValue);
 		var (friendlyTypeName, value, debuggerProxyTypeName, resultIsError) = await FormatCorDebugValueAsync(resolvedValue, threadId, frameStackDepth, escapeStringValue);
+		// Escaped values are the ones shown to the user, which name an object that has an object ID
+		if (escapeStringValue && FindObjectId(corDebugValue) is { } objectId) value = $"{value} {{${objectId}}}";
 		return (friendlyTypeName, value, resolvedValue.Value is null ? null : debuggerProxyTypeName, resultIsError);
 	}
 

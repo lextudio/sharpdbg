@@ -69,6 +69,7 @@ public partial class ManagedDebugger
 
 		// Setting the IP invalidates the thread's frames
 		ClearStopState();
+		ClearReturnValues();
 		ReportStopAtActiveFrame(thread, "goto");
 	}
 

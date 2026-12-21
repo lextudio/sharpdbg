@@ -29,6 +29,7 @@ upstream's code or interests change.
 | Edit and Continue (opt-in support, applyDeltas, delta symbols, apply while running, remap frames, clear remap plans) | Large, and its `sharpdbg/applyDeltas` request is a custom protocol for OpenDevelop's hot reload. |
 | Bind a breakpoint to every generated method on a #line-mapped line | Serves XAML hot reload in OpenDevelop; builds on the EnC symbol overlay. |
 | Let the DAP client supply symbols and disable adapter decompilation | Custom `symbolsNeeded` event and `loadSymbols` request. |
+| Return values after a step, object IDs and frozen threads | Custom `createObjectId`, `deleteObjectId` and `setThreadsFrozen` requests; the return values are standard DAP (a `returnValue` scope), and can be offered on their own once smaller PRs get a response. |
 | Add in-process attach and the Android DAP agent | OpenDevelop's Android/iOS debugging; large, and keeps the fork's callback attach for `debuggerLibraryDirectory`. |
 | Support the DAP restart request | Standard DAP, but about 200 lines across the adapter; offer only after smaller PRs get a response. |
 | Log stuck DAP requests from a dedicated watchdog thread; Log a phase watchdog for slow stackTrace requests | Diagnostic logging for OpenDevelop investigations. |

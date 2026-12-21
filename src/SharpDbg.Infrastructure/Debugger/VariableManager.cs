@@ -12,6 +12,7 @@ public enum StoredReferenceKind
 	RawView,
 	EnumerableResults,
 	ArrayRange,
+	ReturnValues, // What the calls of the last step returned
 }
 
 public readonly record struct ThreadId

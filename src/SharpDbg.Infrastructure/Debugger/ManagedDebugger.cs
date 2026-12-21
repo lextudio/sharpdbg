@@ -441,6 +441,7 @@ public partial class ManagedDebugger
 		}
 		_heldStepStop = null;
 		_steppingInto = null;
+		EndReturnValueWatch();
 		_run = new RunState.Stopped(threadId, reason);
 		if (location is var (filePath, line, column)) OnStopped2?.Invoke(threadId, filePath, line, column, reason, hitBreakpointIds);
 		else OnStopped?.Invoke(threadId, reason, hitBreakpointIds);
@@ -478,6 +479,7 @@ public partial class ManagedDebugger
 		if (_run is not RunState.Stopped) throw new InvalidOperationException("The debuggee is not stopped");
 		Guard.Against.Null(CorProcess);
 		ClearStopState();
+		ClearReturnValues();
 		RestoreThreadStatesAfterEvaluations();
 		SetThreadsToResume(threadId, singleThread);
 
@@ -512,9 +514,9 @@ public partial class ManagedDebugger
 			thread.DebugState = CorDebugThreadState.THREAD_RUN;
 			_singleThreadRunThreadId = threadId;
 		}
-		else if (OtherThreadsSuspended)
+		else if (OtherThreadsSuspended || _frozenThreadsChanged)
 		{
-			CorProcess.SetAllThreadsDebugState(CorDebugThreadState.THREAD_RUN, null!);
+			RunAllThreads();
 			_singleThreadRunThreadId = null;
 		}
 	}
@@ -578,7 +580,7 @@ public partial class ManagedDebugger
 			_logger?.Invoke($"Thread {threadId}, the only thread running, has exited: running all threads");
 			_singleThreadRunThreadId = null;
 		}
-		CorProcess.TrySetAllThreadsDebugState(CorDebugThreadState.THREAD_RUN, null!);
+		RunAllThreads();
 	}
 
 	private void SetCrossThreadDependencyNotification(bool enable)
@@ -607,7 +609,7 @@ public partial class ManagedDebugger
 		if (_run is not RunState.Running || _singleThreadRunThreadId is not { } threadId) return;
 		Guard.Against.Null(CorProcess);
 		_logger?.Invoke($"Resuming the threads suspended for the single-thread run of thread {threadId}: {reason}");
-		CorProcess.SetAllThreadsDebugState(CorDebugThreadState.THREAD_RUN, null!);
+		RunAllThreads();
 		_singleThreadRunThreadId = null;
 		OnContinued?.Invoke(threadId, true);
 	}
@@ -897,6 +899,9 @@ public partial class ManagedDebugger
 		}
 		_breakpointManager.Clear();
 
+		EndReturnValueWatch();
+		ClearReturnValues();
+		ClearObjectIds();
 		EndStep();
 		_threads.Clear();
 		_mainThreadId = null;
@@ -908,7 +913,9 @@ public partial class ManagedDebugger
 		ClearStopState(tryDisposeHandles: true);
 
 		// Detach from the process
-		if (OtherThreadsSuspended || _threadStatesChangedForEvaluation) debugging.Process.TrySetAllThreadsDebugState(CorDebugThreadState.THREAD_RUN, null!);
+		if (OtherThreadsSuspended || _threadStatesChangedForEvaluation || _frozenThreads.Count is not 0 || _frozenThreadsChanged) debugging.Process.TrySetAllThreadsDebugState(CorDebugThreadState.THREAD_RUN, null!);
+		_frozenThreads.Clear();
+		_frozenThreadsChanged = false;
 		_singleThreadRunThreadId = null;
 		_evaluationThreadId = null;
 		_threadStatesChangedForEvaluation = false;

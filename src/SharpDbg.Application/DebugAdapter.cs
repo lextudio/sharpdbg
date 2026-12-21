@@ -104,6 +104,9 @@ public class DebugAdapter : IDapRequestHandler
 		Connection.RegisterRequest<ApplyDeltasArguments>();
 		Connection.RegisterRequest<LoadSymbolsArguments>();
 		Connection.RegisterRequest<SourceLinkArguments>();
+		Connection.RegisterRequest<CreateObjectIdArguments>();
+		Connection.RegisterRequest<DeleteObjectIdArguments>();
+		Connection.RegisterRequest<SetThreadsFrozenArguments>();
 		Connection.RegisterRequest<VsCustomMessageArguments>();
 	}
 
@@ -128,6 +131,9 @@ public class DebugAdapter : IDapRequestHandler
 		// Not under the request lock: the thread that asked for symbols holds it while it waits for this answer.
 		LoadSymbolsArguments args => Respond(args, HandleLoadSymbols),
 		SourceLinkArguments args => Respond(args, HandleSourceLink),
+		CreateObjectIdArguments args => Respond(args, HandleCreateObjectIdAsync),
+		DeleteObjectIdArguments args => Respond(args, HandleDeleteObjectIdAsync),
+		SetThreadsFrozenArguments args => Respond(args, HandleSetThreadsFrozenAsync),
 		ScopesArguments args => Respond(args, HandleScopesAsync),
 		VariablesArguments args => Respond(args, HandleVariablesAsync),
 		SetVariableArguments args => Respond(args, HandleSetVariableAsync),
@@ -522,8 +528,9 @@ public class DebugAdapter : IDapRequestHandler
 			SupportsGotoTargetsRequest = true,
 			SupportsRestartRequest = true,
 			SupportsLoadedSourcesRequest = true,
-			// SharpDbg-specific: launch/attach decompileExternalCode, the symbolsNeeded event and the loadSymbols request.
-			AdditionalProperties = new JsonObject { ["supportsClientSymbols"] = true },
+			// SharpDbg-specific: launch/attach decompileExternalCode, the symbolsNeeded event and the loadSymbols request; the
+			// createObjectId and deleteObjectId requests; the setThreadsFrozen request
+			AdditionalProperties = new JsonObject { ["supportsClientSymbols"] = true, ["supportsObjectIds"] = true, ["supportsFreezeThreads"] = true },
 			ExceptionBreakpointFilters =
 			[
 				new ExceptionBreakpointsFilter { Filter = "all", Label = "All Exceptions", Default = false },
@@ -823,6 +830,15 @@ public class DebugAdapter : IDapRequestHandler
 		});
 	}
 
+	private ValueTask<DapResult<ObjectIdResponse>> HandleCreateObjectIdAsync(CreateObjectIdArguments arguments) =>
+		RunLocked<ObjectIdResponse>("Failed to create an object ID", () => new ObjectIdResponse { Name = $"${_debugger.CreateObjectId(arguments.VariablesReference)}" });
+
+	private ValueTask<DapResult<ObjectIdResponse>> HandleDeleteObjectIdAsync(DeleteObjectIdArguments arguments) =>
+		RunLocked<ObjectIdResponse>("Failed to delete the object ID", () => new ObjectIdResponse { Name = _debugger.DeleteObjectId(arguments.VariablesReference) is { } id ? $"${id}" : null });
+
+	private ValueTask<DapResult<SetThreadsFrozenResponse>> HandleSetThreadsFrozenAsync(SetThreadsFrozenArguments arguments) =>
+		RunLocked<SetThreadsFrozenResponse>("Failed to freeze or thaw the threads", () => new SetThreadsFrozenResponse { FrozenThreadIds = _debugger.SetThreadsFrozen(arguments.ThreadIds, arguments.Frozen) });
+
 	private ValueTask<DapResult<ApplyDeltasResponse>> HandleApplyDeltasAsync(ApplyDeltasArguments arguments)
 	{
 		return RunLocked<ApplyDeltasResponse>("Failed to apply Edit and Continue deltas", () =>
@@ -977,7 +993,8 @@ public class DebugAdapter : IDapRequestHandler
 			{
 				Name = s.Name,
 				VariablesReference = s.VariablesReference,
-				Expensive = s.Expensive
+				Expensive = s.Expensive,
+				PresentationHint = s.IsReturnValue ? Scope.PresentationHintValue.ReturnValue : null
 			}).ToList()
 		});
 	}
@@ -992,7 +1009,7 @@ public class DebugAdapter : IDapRequestHandler
 				Variables = variables.Select(v => new Variable
 				{
 					Name = v.Name,
-					EvaluateName = v.Name,
+					EvaluateName = v.EvaluateName ?? v.Name,
 					Value = v.Value,
 					Type = v.Type,
 					PresentationHint = v.PresentationHint?.ToDto(),

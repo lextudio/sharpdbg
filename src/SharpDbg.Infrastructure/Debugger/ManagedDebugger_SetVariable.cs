@@ -19,6 +19,8 @@ public partial class ManagedDebugger
 	{
 		_logger?.Invoke($"SetVariable: {name} = {value}");
 		if (_variableManager.GetReference(variablesReferenceInt) is not { } variablesReference) throw new ArgumentException("Invalid variables reference");
+		// Boxes a $ReturnValue the new value names, as code that runs in the debuggee once the target is known can invalidate it
+		await GetAliases(value, GetThread(variablesReference.ThreadId));
 		var (target, container) = GetAssignmentTarget(variablesReference, name);
 		var boundVariable = container is null ? null : new EvaluationAlias(ContainerAlias, GetAssemblyQualifiedTypeName(container.UnwrapDebugValue().ExactType), container);
 		return await EvaluateInFrame($"{target} = {value}", variablesReference.ThreadId, variablesReference.FrameStackDepth, boundVariable, throwOnError: true);
