@@ -11,7 +11,7 @@
     <!-- Not in SharpDbg.Infrastructure: the Android agent has that one compiled ahead of time and neither disassembles nor opens dumps -->
     <PackageReference Include="Gee.External.Capstone" Version="2.3.0" />
     <!-- 4.x needs Azure.Identity -->
-    <PackageReference Include="Microsoft.Diagnostics.Runtime" Version="3.1.512801" />
+    <PackageReference Include="LeXtudio.Diagnostics.Runtime" Version="4.2.0-lextudio.50858897247.1" />
   </ItemGroup>
 
   <ItemGroup>

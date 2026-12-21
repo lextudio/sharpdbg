@@ -91,31 +91,14 @@ internal sealed partial class DumpDataTarget : ICorDebugDataTarget, IDisposable
 	private readonly DataTarget _target;
 	private readonly IDataReader _reader;
 	private bool _isClosed;
-	/// The index of each thread in the file, which is all that a macOS core file and so ClrMD knows a thread by
-	private readonly Dictionary<uint, uint>? _threadIndexes;
 
 	public int ProcessId { get; }
 
 	public DumpDataTarget(DataTarget target)
 	{
 		_target = target;
-		var reader = _reader = target.DataReader;
-		ProcessId = reader.ProcessId;
-		if (reader.TargetPlatform != OSPlatform.OSX) return;
-
-		// createdump adds a table with their ids at an address no process has: x64's and arm64's
-		// https://github.com/dotnet/runtime/blob/main/src/coreclr/debug/createdump/specialthreadinfo.h
-		foreach (var address in (ReadOnlySpan<ulong>)[0x7fffffff00000000, 0x7ffffff00000])
-		{
-			Span<byte> header = stackalloc byte[24];
-			if (reader.Read(address, header) != header.Length || header.StartsWith("THREADINFO"u8) is false) continue;
-			ProcessId = BitConverter.ToInt32(header[16..]);
-			_threadIndexes = [];
-			var count = BitConverter.ToUInt32(header[20..]);
-			Span<byte> entry = stackalloc byte[16];
-			for (uint i = 0; i < count && reader.Read(address + 24 + 16 * i, entry) == entry.Length; i++) _threadIndexes[BitConverter.ToUInt32(entry)] = i;
-			return;
-		}
+		_reader = target.DataReader;
+		ProcessId = _reader.ProcessId;
 	}
 
 	public int TryGetPlatform(out CorDebugPlatform platform)
@@ -146,7 +129,6 @@ internal sealed partial class DumpDataTarget : ICorDebugDataTarget, IDisposable
 
 	public int TryGetThreadContext(uint threadId, uint contextFlags, uint contextSize, byte[] context)
 	{
-		if (_threadIndexes is not null && _threadIndexes.TryGetValue(threadId, out threadId) is false) return E_FAIL;
 		lock (_lock)
 		{
 			return _isClosed is false && _reader.GetThreadContext(threadId, contextFlags, context.AsSpan(0, checked((int)contextSize))) ? 0 : E_FAIL;

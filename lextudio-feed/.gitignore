@@ -1,0 +1,3 @@
+# Filled by iac/sync-lextudio-packages.ps1; nuget.config names this folder, so it has to exist
+*
+!.gitignore

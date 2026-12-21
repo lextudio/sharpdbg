@@ -16,13 +16,14 @@ public class DumpTests(ITestOutputHelper testOutputHelper)
 	public async Task ACrashDump_ShowsTheException_TheStack_AndTheVariables()
 	{
 		using var directory = new TemporaryDirectory();
-		var dump = await CrashAsync(DebuggeeDirectory, directory.Path);
+		var (dump, processId) = await CrashAsync(DebuggeeDirectory, directory.Path);
 		var (host, adapter) = TestHelper.GetLaunchDebugProtocolHostInProc(testOutputHelper);
 		using var _ = adapter;
 		using var __ = host;
 		var stopped = await OpenAsync(host, new JsonObject { ["dumpPath"] = dump });
 		using var assertionScope = new AssertionScope();
 
+		host.ReceivedEvents.OfType<ProcessEvent>().Single().SystemProcessId.Should().Be(processId);
 		stopped.Reason.Should().Be(StoppedEvent.ReasonValue.Exception);
 		var threadId = stopped.ThreadId!.Value;
 		var exception = host.SendRequestSync(new ExceptionInfoArguments { ThreadId = threadId });
@@ -75,7 +76,7 @@ public class DumpTests(ITestOutputHelper testOutputHelper)
 		using var directory = new TemporaryDirectory();
 		var application = Directory.CreateDirectory(Path.Combine(directory.Path, "app")).FullName;
 		foreach (var file in Directory.GetFiles(DebuggeeDirectory, "DebuggableConsoleApp*")) File.Copy(file, Path.Combine(application, Path.GetFileName(file)));
-		var dump = await CrashAsync(application, directory.Path);
+		var (dump, _) = await CrashAsync(application, directory.Path);
 		File.Copy(typeof(DumpTests).Assembly.Location, Path.Combine(application, "DebuggableConsoleApp.dll"), overwrite: true);
 		using var assertionScope = new AssertionScope();
 
@@ -123,7 +124,7 @@ public class DumpTests(ITestOutputHelper testOutputHelper)
 		return await host.WaitForEvent<StoppedEvent>(_ => true);
 	}
 
-	private static async Task<string> CrashAsync(string application, string directory)
+	private static async Task<(string Path, int ProcessId)> CrashAsync(string application, string directory)
 	{
 		var path = Path.Combine(directory, "crash.dmp");
 		var start = new ProcessStartInfo("dotnet", [Path.Combine(application, "DebuggableConsoleApp.dll"), "crash"]) { RedirectStandardError = true, RedirectStandardOutput = true };
@@ -134,7 +135,7 @@ public class DumpTests(ITestOutputHelper testOutputHelper)
 		var output = await Task.WhenAll(process.StandardError.ReadToEndAsync(), process.StandardOutput.ReadToEndAsync());
 		await process.WaitForExitAsync();
 		File.Exists(path).Should().BeTrue(string.Concat(output));
-		return path;
+		return (path, process.Id);
 	}
 
 	private sealed class TemporaryDirectory : IDisposable

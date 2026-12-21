@@ -38,6 +38,11 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
+      - name: Download the ClrMD fork
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./iac/sync-lextudio-packages.ps1
       - name: Pack LeXtudio.SharpDbg.Cli
         shell: pwsh
         run: |
