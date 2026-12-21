@@ -77,6 +77,12 @@ public partial class ManagedDebugger
 		}
 	}
 
+	/// <summary>
+	/// Whether a path of the dump, which can come from anyone, is one of this machine. On Windows only a path from a drive is:
+	/// the others can name another machine in more than one way.
+	/// </summary>
+	public static bool IsLocalPath(string path) => OperatingSystem.IsWindows() ? path is [>= 'A' and <= 'Z' or >= 'a' and <= 'z', ':', '/' or '\\', ..] : path is ['/', ..];
+
 	/// The module's file, when it still is the one that was loaded: a program is often built again after it left a dump
 	private (ModuleMetadataReader Reader, string Path)? TryLoadDumpModule(ICorDebugModule module, string modulePath)
 	{
@@ -85,7 +91,7 @@ public partial class ManagedDebugger
 		var fileName = modulePath[(modulePath.LastIndexOfAny(['/', '\\']) + 1)..];
 		foreach (var path in _dumpModuleDirectories.Select(directory => Path.Combine(directory, fileName)).Prepend(modulePath))
 		{
-			if (File.Exists(path) is false || ModuleMetadataReader.TryLoad(path) is not { } reader) continue;
+			if ((path == modulePath && IsLocalPath(path) is false) || File.Exists(path) is false || ModuleMetadataReader.TryLoad(path) is not { } reader) continue;
 			if (reader.Mvid == mvid) return (reader, path);
 			_logger?.Invoke($"  {path} is not the module of the dump");
 			reader.Dispose();

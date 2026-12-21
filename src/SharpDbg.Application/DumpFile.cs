@@ -67,15 +67,16 @@ internal static partial class DumpFile
 		}
 	}
 
-	/// The runtime's directory, or the one of the same version in this machine's installation
+	/// The directory of the same version in this machine's installation, or the one the process had, such as a self-contained app's.
+	/// Code is loaded from it, so a dump of unknown origin must not name one on another machine
 	private static string? FindRuntimeDirectory(string runtimePath)
 	{
 		var directory = Path.GetDirectoryName(runtimePath);
 		if (string.IsNullOrEmpty(directory)) return null;
-		if (File.Exists(runtimePath)) return directory;
 		// ".../shared/Microsoft.NETCore.App/11.0.1"
 		var installed = Path.Combine(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(RuntimeEnvironment.GetRuntimeDirectory()))!, Path.GetFileName(directory));
-		return File.Exists(Path.Combine(installed, Path.GetFileName(runtimePath))) ? installed : null;
+		if (File.Exists(Path.Combine(installed, Path.GetFileName(runtimePath)))) return installed;
+		return ManagedDebugger.IsLocalPath(runtimePath) && File.Exists(runtimePath) ? directory : null;
 	}
 }
 
