@@ -62,6 +62,8 @@ public static class Program
 			SingleThreadExecutionClass.TestThreadExit();
 			OtherThreadBreakpointDuringStepClass.Test();
 			GotoClass.Test();
+			StepInTargetsClass.Test();
+			StepInTargetsClass.TestAsync().GetAwaiter().GetResult();
 			Thread.Sleep(100);
 			//await Task.Delay(500);
 		}

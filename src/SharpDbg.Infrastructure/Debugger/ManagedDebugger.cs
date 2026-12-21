@@ -440,6 +440,7 @@ public partial class ManagedDebugger
 			return;
 		}
 		_heldStepStop = null;
+		_steppingInto = null;
 		_run = new RunState.Stopped(threadId, reason);
 		if (location is var (filePath, line, column)) OnStopped2?.Invoke(threadId, filePath, line, column, reason, hitBreakpointIds);
 		else OnStopped?.Invoke(threadId, reason, hitBreakpointIds);
@@ -461,6 +462,7 @@ public partial class ManagedDebugger
 		_frameReferenceManager.Clear();
 		_frames.Clear();
 		_gotoTargets.Clear();
+		_stepInTargets.Clear();
 	}
 
 	/// <summary>

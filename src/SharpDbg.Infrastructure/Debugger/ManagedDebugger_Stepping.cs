@@ -59,7 +59,7 @@ public partial class ManagedDebugger
 	/// <summary>
 	/// Start a step requested by the user, and continue
 	/// </summary>
-	private async Task StartUserStep(int threadId, StepType stepType, bool singleThread)
+	private async Task StartUserStep(int threadId, StepType stepType, bool singleThread, StepInTarget? target = null)
 	{
 		if (_run is not RunState.Stopped)
 		{
@@ -72,6 +72,7 @@ public partial class ManagedDebugger
 		if (_step is not StepState.Idle) throw new InvalidOperationException("A step operation is already in progress");
 
 		_singleThreadStep = singleThread;
+		_steppingInto = target;
 		StartStep(await _asyncStepper.TryCreateAsyncStep(thread, stepType) ?? new StepState.Simple(CreateStepper(thread, stepType)));
 		ContinueFromStop(threadId, singleThread);
 	}

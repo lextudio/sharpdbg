@@ -445,6 +445,11 @@ public partial class ManagedDebugger
 		var ilFrame = (ICorDebugILFrame)corThread.ActiveFrame;
 		// A step waiting for an await's yield breakpoint did not reach it, so the step over the await ends here too
 		EndStep();
+		if (await TryStepOnToTarget(corThread))
+		{
+			ContinueWithVariableClear();
+			return;
+		}
 		if (step is StepState.StepOutToAwaitingUserFrame or StepState.FinishAwait or StepState.AwaitingYield { StopOffset: not null })
 		{
 			// Leave the rest of the caller's statement available to step into, as after a synchronous call.

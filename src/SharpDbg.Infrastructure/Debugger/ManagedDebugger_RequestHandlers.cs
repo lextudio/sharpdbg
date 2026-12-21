@@ -334,10 +334,11 @@ public partial class ManagedDebugger
 	/// <summary>
 	/// Step into
 	/// </summary>
-	public async Task StepIn(int threadId, bool singleThread = false)
+	/// <param name="targetId">The call to stop in, from <see cref="GetStepInTargets"/>, or null for the first one</param>
+	public async Task StepIn(int threadId, bool singleThread = false, int? targetId = null)
 	{
 		_logger?.Invoke($"StepIn on thread {threadId}{(singleThread ? " (single thread)" : null)}");
-		await StartUserStep(threadId, StepType.StepIn, singleThread);
+		await StartUserStep(threadId, StepType.StepIn, singleThread, targetId is { } id ? ResolveStepInTarget(threadId, id) : null);
 	}
 
 	/// <summary>

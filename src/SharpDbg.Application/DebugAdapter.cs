@@ -136,6 +136,7 @@ public class DebugAdapter : IDapRequestHandler
 		ContinueArguments args => Respond(args, HandleContinueAsync),
 		NextArguments args => Respond(args, HandleNextAsync),
 		StepInArguments args => Respond(args, HandleStepInAsync),
+		StepInTargetsArguments args => Respond(args, HandleStepInTargetsAsync),
 		StepOutArguments args => Respond(args, HandleStepOutAsync),
 		PauseArguments args => Respond(args, a => HandlePauseAsync(a, context)),
 		BreakpointLocationsArguments args => Respond(args, HandleBreakpointLocationsAsync),
@@ -517,7 +518,7 @@ public class DebugAdapter : IDapRequestHandler
 			SupportsTerminateRequest = true,
 			SupportsExceptionInfoRequest = true,
 			SupportsExceptionFilterOptions = true,
-			SupportsStepInTargetsRequest = false,
+			SupportsStepInTargetsRequest = true,
 			SupportsGotoTargetsRequest = true,
 			SupportsRestartRequest = true,
 			SupportsLoadedSourcesRequest = true,
@@ -1064,8 +1065,16 @@ public class DebugAdapter : IDapRequestHandler
 	{
 		return RunLocked<StepInResponse>("Failed to step in", async () =>
 		{
-			await _debugger.StepIn(arguments.ThreadId, arguments.SingleThread is true);
+			await _debugger.StepIn(arguments.ThreadId, arguments.SingleThread is true, arguments.TargetId);
 			return new StepInResponse();
+		});
+	}
+
+	private ValueTask<DapResult<StepInTargetsResponse>> HandleStepInTargetsAsync(StepInTargetsArguments arguments)
+	{
+		return RunLocked<StepInTargetsResponse>("Failed to get step in targets", () => new StepInTargetsResponse
+		{
+			Targets = _debugger.GetStepInTargets(arguments.FrameId).Select(target => new StepInTarget { Id = target.Id, Label = target.Label }).ToList()
 		});
 	}
 
