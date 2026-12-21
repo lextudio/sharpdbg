@@ -13,6 +13,7 @@ using static SharpDbg.DapProtocol.DapResponse;
 using DapBreakpoint = SharpDbg.DapProtocol.Breakpoint;
 using DapStackFrame = SharpDbg.DapProtocol.StackFrame;
 using DapThread = SharpDbg.DapProtocol.Thread;
+using Microsoft.CodeAnalysis.VisualBasic.ExpressionEvaluator;
 
 namespace SharpDbg.Application;
 
@@ -41,6 +42,7 @@ public class DebugAdapter : IDapRequestHandler
 	private RemoteAttachInfo? _lastRemoteAttachInfo;
 	private bool _enableEditAndContinue;
 	private bool _decompileExternalCode = true;
+	private static readonly SharpDbgExpressionCompiler VisualBasicExpressionCompiler = new();
 	private TimeSpan _clientSymbolsTimeout = ManagedDebugger.DefaultClientSymbolsTimeout;
 	private readonly Dictionary<string, SharpDbgBreakpointRequest[]> _sourceBreakpoints = new(StringComparer.Ordinal);
 	private SharpDbgFunctionBreakpointRequest[] _functionBreakpoints = [];
@@ -62,7 +64,7 @@ public class DebugAdapter : IDapRequestHandler
 	public DebugAdapter(Action<string>? logger = null)
 	{
 		_logger = logger;
-		_debugger = new ManagedDebugger(logger);
+		_debugger = new ManagedDebugger(logger) { VisualBasicExpressionCompiler = VisualBasicExpressionCompiler };
 
 		// Subscribe to debugger events
 		SubscribeToDebuggerEvents();
@@ -711,7 +713,7 @@ public class DebugAdapter : IDapRequestHandler
 				await _debugger.DrainRuntimeEventQueue();
 				// A launch restart terminates the old debuggee; an attach restart only detaches.
 				_debugger.Disconnect(_lastLaunchInfo is not null);
-				_debugger = new ManagedDebugger(_logger);
+				_debugger = new ManagedDebugger(_logger) { VisualBasicExpressionCompiler = VisualBasicExpressionCompiler };
 				DebuggerGeneration++;
 				_debugger.EnableEditAndContinue = _enableEditAndContinue;
 				_debugger.DecompileExternalCode = _decompileExternalCode;

@@ -13,7 +13,7 @@ public partial class ManagedDebugger
 		{
 			var fieldProps = metadataImport.GetFieldProps(field);
 			var fieldName = fieldProps.szField;
-			var generatedNameKind = GeneratedNameParser.GetKind(fieldName);
+			var generatedNameKind = CompilerGeneratedNames.GetKind(fieldName);
 			if (generatedNameKind is GeneratedNameKind.ThisProxyField)
 			{
 				var fieldCorDebugValue = objectValue.GetFieldValue(objectValue.Class, field);

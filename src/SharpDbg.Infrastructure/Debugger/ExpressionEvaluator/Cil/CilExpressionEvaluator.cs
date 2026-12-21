@@ -16,7 +16,7 @@ internal sealed class CilExpressionEvaluator(RuntimeAssemblyPrimitiveTypeClasses
 		try
 		{
 			expression = SubstitutePseudoVariables(expression, context);
-			if (expression == "$exception" && debugger.GetCurrentException(context.ThreadId) is { } currentException)
+			if (expression == "$exception" && context.AssignmentTarget is null && debugger.GetCurrentException(context.ThreadId) is { } currentException)
 			{
 				if (currentException is not ICorDebugReferenceValue { IsNull: false } reference)
 				{
@@ -26,9 +26,8 @@ internal sealed class CilExpressionEvaluator(RuntimeAssemblyPrimitiveTypeClasses
 				if (handles.CreateOwnedHandle(reference) is not { } handle) return new EvaluationResult { Value = reference };
 				return new EvaluationResult { Value = handle, OwnedResultHandle = handles.DetachIfOwned(handle) };
 			}
-			var compiled = _compiler.TryCompile(expression, context, out var error, out var hasUnresolvedSymbol);
-			// LINQ is the usual case of an assembly the expression needs but the debuggee has not loaded yet
-			if (compiled is null && hasUnresolvedSymbol && await TryLoadAssemblyAsync("System.Linq", context))
+			var compiled = _compiler.TryCompile(expression, context, out var error, out var assemblyToLoad);
+			if (compiled is null && assemblyToLoad is not null && await TryLoadAssemblyAsync(assemblyToLoad, context))
 			{
 				compiled = _compiler.TryCompile(expression, context, out error);
 			}

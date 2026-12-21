@@ -313,6 +313,7 @@ public partial class AsyncStepper
 
 			var thisClass = thisObjectValue.Class;
 			var fieldDef = metadataImport.EnumFieldsWithName(thisClass.Token, "<>t__builder").SingleOrDefault();
+			if (fieldDef.IsNil) fieldDef = metadataImport.EnumFieldsWithName(thisClass.Token, "$Builder").SingleOrDefault(); // Visual Basic
 			if (fieldDef.IsNil)
 				return null;
 

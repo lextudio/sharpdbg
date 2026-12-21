@@ -88,9 +88,10 @@ internal sealed class CompiledEvaluationMethod : IDisposable
 // 🤖
 internal sealed class CilExpressionCompiler(ManagedDebugger debugger)
 {
+	private ImmutableArray<byte>? _intrinsicMethodsAssembly;
+	private ImmutableArray<byte> IntrinsicMethodsAssembly => _intrinsicMethodsAssembly ??= CreateIntrinsicMethodsAssembly(debugger.GetCoreLibPathForCompilation());
 	private PortableExecutableReference? _intrinsicMethodsReference;
-	private PortableExecutableReference IntrinsicMethodsReference =>
-		_intrinsicMethodsReference ??= MetadataReference.CreateFromImage(CreateIntrinsicMethodsAssembly(debugger.GetCoreLibPathForCompilation()));
+	private PortableExecutableReference IntrinsicMethodsReference => _intrinsicMethodsReference ??= MetadataReference.CreateFromImage(IntrinsicMethodsAssembly);
 
 	private const int CacheCapacity = 256;
 	private readonly record struct CompileCacheKey(int ModuleVersion, CompileContextKind ContextKind, CORDB_ADDRESS Module, int Token, int IlOffset, string Expression, bool HasException, string? Aliases);
@@ -105,21 +106,32 @@ internal sealed class CilExpressionCompiler(ManagedDebugger debugger)
 	private int _cachedModuleVersion = -1;
 
 	// Errors Roslyn reports for a member or type it cannot see, which may be in an assembly the debuggee has not loaded yet
-	private static readonly HashSet<string> _unresolvedSymbolErrorIds = ["CS0103", "CS0234", "CS0246", "CS1061", "CS1935"];
+	private static readonly HashSet<string> _unresolvedSymbolErrorIds = ["CS0103", "CS0234", "CS0246", "CS1061", "CS1935", "BC30002", "BC30451", "BC30456"];
+	// Visual Basic's own library lacks a method that its compiler calls, for instance to compare strings
+	private const string MissingRuntimeHelperErrorId = "BC35000";
 
 	public CompiledEvaluationMethod? TryCompile(string expression, CompiledExpressionEvaluationContext context, out string? errorMessage) =>
 		TryCompile(expression, context, out errorMessage, out _);
 
-	public CompiledEvaluationMethod? TryCompile(string expression, CompiledExpressionEvaluationContext context, out string? errorMessage, out bool hasUnresolvedSymbol)
+	public CompiledEvaluationMethod? TryCompile(string expression, CompiledExpressionEvaluationContext context, out string? errorMessage, out string? assemblyToLoad)
 	{
 		errorMessage = null;
-		hasUnresolvedSymbol = false;
+		assemblyToLoad = null;
 		var frame = debugger.GetIlFrameForThreadIdAndStackDepth(context.ThreadId, context.StackDepth);
 		var preferredModule = context.RootValue is not null ? context.RootValue.ExactType.Class.Module : frame.Function.Module;
 		var hasException = debugger.GetCurrentException(context.ThreadId) is not null;
 		EnsureModuleVersion();
-		var key = CreateCacheKey(expression, context, frame, preferredModule, hasException);
+		var key = CreateCacheKey(context.AssignmentTarget is { } target ? $"{target}\n={expression}" : expression, context, frame, preferredModule, hasException);
 		if (TryGetCachedCompiled(key, out var cached)) return cached;
+		var preferredModuleInfo = debugger.GetModuleInfoForModule(preferredModule);
+		if (debugger.IsVisualBasic(preferredModuleInfo))
+		{
+			var compilation = debugger.VisualBasicExpressionCompiler!.Compile(expression, context.AssignmentTarget, CreateExpressionScope(context, frame, preferredModuleInfo, hasException));
+			if (compilation.Error is null) return CacheCompiled(key, new CompiledEvaluationMethod(compilation.Assembly, compilation.TypeName, compilation.MethodName));
+			errorMessage = compilation.Error;
+			assemblyToLoad = compilation.ErrorIds.Contains(MissingRuntimeHelperErrorId) ? "Microsoft.VisualBasic.Core" : compilation.ErrorIds.Any(_unresolvedSymbolErrorIds.Contains) ? "System.Linq" : null;
+			return null;
+		}
 		// Checked after the cache lookup, as it parses the expression
 		if (DeclaresPatternVariable(expression))
 		{
@@ -147,7 +159,8 @@ internal sealed class CilExpressionCompiler(ManagedDebugger debugger)
 
 			if (result is null || diagnostics.HasAnyErrors())
 			{
-				hasUnresolvedSymbol = diagnostics.AsEnumerable().Any(d => d.Severity == DiagnosticSeverity.Error && _unresolvedSymbolErrorIds.Contains(d.Id));
+				// LINQ is the usual case of an assembly the expression needs but the debuggee has not loaded yet
+				if (diagnostics.AsEnumerable().Any(d => d.Severity == DiagnosticSeverity.Error && _unresolvedSymbolErrorIds.Contains(d.Id))) assemblyToLoad = "System.Linq";
 				errorMessage = string.Join("; ", diagnostics.AsEnumerable()
 					.Where(d => d.Severity == DiagnosticSeverity.Error)
 					.Select(d => d.GetMessage()));
@@ -161,6 +174,19 @@ internal sealed class CilExpressionCompiler(ManagedDebugger debugger)
 			diagnostics.Free();
 		}
 	}
+
+	private ExpressionScope CreateExpressionScope(CompiledExpressionEvaluationContext context, ICorDebugILFrame frame, ModuleInfo module, bool hasException) => new(
+		GetMetadataBlocks(module.Module).Select(block => new ExpressionModule(block.ModuleId.Id, block.ModuleId.DisplayName, block.GenerationId, block.Pointer, block.Size)).ToList(),
+		IntrinsicMethodsAssembly,
+		module.MetadataReader.Mvid,
+		module.ModuleName,
+		context.RootValue is null ? 0 : context.RootValue.ExactType.Class.Token,
+		context.RootValue is null ? frame.Function.Token : 0,
+		EvaluationContextBase.NormalizeILOffset((uint)frame.IP.pnOffset),
+		frame.Function.LocalVarSigToken,
+		module.MetadataReader.PdbMetadataReader,
+		hasException,
+		context.Aliases.Select(alias => new ExpressionVariable(alias.Name, alias.AssemblyQualifiedTypeName)).ToList());
 
 	private static bool DeclaresPatternVariable(string expression) =>
 		SyntaxFactory.ParseExpression(expression).DescendantNodesAndSelf()

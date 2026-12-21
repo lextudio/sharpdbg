@@ -25,6 +25,10 @@ public partial class ModuleMetadataReader : IDisposable
 	internal MetadataReader? PdbMetadataReader => _pdbMetadataReader;
 	private Guid? _mvid;
 	internal Guid Mvid => _mvid ??= _peMetadataReader.GetGuid(_peMetadataReader.GetModuleDefinition().Mvid);
+	private static readonly Guid VisualBasicLanguage = new("3a12d0b8-c26c-11d0-b442-00a0244a1dd2");
+	private bool? _isVisualBasic;
+	/// <summary>Whether the module's sources are in Visual Basic, as its symbols say: without them there is no source to show and C# is assumed.</summary>
+	internal bool IsVisualBasic => _pdbMetadataReader is { } pdb && (_isVisualBasic ??= pdb.Documents.Any(document => pdb.GetGuid(pdb.GetDocument(document).Language) == VisualBasicLanguage));
 	public bool HasSymbols => _pdbMetadataReader is not null;
 	// Null for an embedded PDB
 	public string? SymbolFilePath { get; private set; }

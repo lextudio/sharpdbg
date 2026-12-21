@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Roslyn's VB expression compiler, which has no package. See README.md -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <!-- The compiler's assemblies give this name with this key access to their internals. The key is the public one, so nothing is really signed -->
+    <AssemblyName>Microsoft.CodeAnalysis.VisualBasic.ExpressionEvaluator.ExpressionCompiler</AssemblyName>
+    <SignAssembly>true</SignAssembly>
+    <PublicSign>true</PublicSign>
+    <AssemblyOriginatorKeyFile>PublicKey.snk</AssemblyOriginatorKeyFile>
+    <RootNamespace></RootNamespace>
+    <OptionStrict>On</OptionStrict>
+    <!-- The compiler packages are release builds, which lack what the source uses under DEBUG -->
+    <DefineDebug>false</DefineDebug>
+    <DisableImplicitConfigurationDefines>true</DisableImplicitConfigurationDefines>
+    <!-- A referenced assembly without a strong name: SharpDbg's own -->
+    <NoWarn>$(NoWarn);BC41997</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The version of both must be that of the source -->
+    <PackageReference Include="Microsoft.CodeAnalysis.VisualBasic" Version="5.12.0" />
+    <PackageReference Include="MP.Microsoft.CodeAnalysis.ExpressionEvaluator.ExpressionCompiler" Version="5.12.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SharpDbg.Infrastructure\SharpDbg.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -40,6 +40,7 @@
     <ProjectReference Include="..\EmbeddedSourceApp\EmbeddedSourceApp.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\RuntimeAsyncConsoleApp\RuntimeAsyncConsoleApp.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\TopLevelStatementsConsoleApp\TopLevelStatementsConsoleApp.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\VisualBasicConsoleApp\VisualBasicConsoleApp.vbproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
 </Project>

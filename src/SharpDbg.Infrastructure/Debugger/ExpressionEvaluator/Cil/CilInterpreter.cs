@@ -623,11 +623,20 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
 							? await MaterializeByRefArgumentAsync(argumentValues[argument], context, handles, temporaryByRefArguments)
 							: await MaterializeForCallAsync(argumentValues[argument], compiled, resolver, delegateAssemblyLoader, context, handles);
 					}
+					ICilLocation? changedReceiver = null;
 					if (!method.IsStatic)
 					{
 						var receiver = receiverValue!;
 						if (receiver.Location is not null) receiver = receiver.Dereference();
 						if (receiver.IsNull) throw NullReference();
+						// A func eval gets a copy of a value type. One without a result, such as a setter, is called to change it, so
+						// it is run on a boxed copy that is stored back
+						if (receiverValue!.Location is { } location && method.Signature.ReturnType == PrimitiveTypeCode.Void.ToString()
+							&& EvaluationMetadataResolver.IsValueType(method.DeclaringType) && receiver.CorValue?.UnwrapDebugValue() is ICorDebugGenericValue)
+						{
+							receiver = await BoxAsync(receiver, receiver.CorValue.ExactType, context, handles);
+							changedReceiver = location;
+						}
 						callArguments[0] = receiver.Value is EvaluationDelegate or EvaluationClosure
 							? await MaterializeForCallAsync(receiver, compiled, resolver, delegateAssemblyLoader, context, handles)
 							: await MaterializeReceiverAsync(receiver, context, callConstrainedType, resolver, handles);
@@ -670,6 +679,7 @@ internal sealed class CilInterpreter(ManagedDebugger debugger, RuntimeAssemblyPr
 						WriteBackTemporaryByRefArguments(temporaryByRefArguments, handles);
 						SynchronizeEvaluationClosures(evaluationClosures.Select(CilValue.FromVirtual), handles);
 					}
+					changedReceiver?.Write(CilValue.FromCorValue(callArguments[0]));
 					if (method.Signature.ReturnType != PrimitiveTypeCode.Void.ToString())
 					{
 						if (callResult is null) stack.Push(CilValue.Null());

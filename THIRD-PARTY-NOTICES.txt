@@ -43,6 +43,15 @@ DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
 OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
+Roslyn
+https://github.com/dotnet/roslyn
+================================================================================
+
+The Visual Basic expression compiler (src/Microsoft.CodeAnalysis.VisualBasic.ExpressionCompiler) is Roslyn's
+source, taken from https://github.com/MattParkerDev/roslyn. Copyright (c) .NET Foundation and Contributors.
+Distributed under the MIT License (see its text above).
+
+================================================================================
 Capstone.NET
 https://github.com/9ee1/Capstone.NET
 ================================================================================

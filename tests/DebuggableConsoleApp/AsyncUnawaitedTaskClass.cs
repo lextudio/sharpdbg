@@ -14,7 +14,7 @@ public static class AsyncUnawaitedTaskClass
 	private static async Task<int> WorkAsync()
 	{
 		var seed = 1;
-		await Task.Delay(10);
+		await Task.Delay(500); // must not have ended when the debugger lets the program run on, or the method does not yield
 		var next = seed + 1;
 		return next;
 	}

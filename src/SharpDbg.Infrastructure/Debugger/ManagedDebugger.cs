@@ -5,6 +5,7 @@ using System.Threading.Channels;
 using Ardalis.GuardClauses;
 using ICorDebugSharp;
 using NeoSmart.AsyncLock;
+using SharpDbg.Infrastructure.Debugger.ExpressionEvaluator.Compiler;
 using SharpDbg.Infrastructure.Debugger.ExpressionEvaluator.Cil;
 using SharpDbg.Infrastructure.Debugger.Models;
 using SharpDbg.Infrastructure.Debugger.Models.Response;
@@ -29,6 +30,12 @@ public partial class ManagedDebugger
 	private int? _attachedProcessId;
 	private bool _noDebug;
 	private Process? _noDebugProcess;
+	/// <summary>What compiles the expressions of Visual Basic modules; without it they are taken as C#.</summary>
+	public IVisualBasicExpressionCompiler? VisualBasicExpressionCompiler { get; init; }
+
+	/// <summary>Whether expressions in the module are in Visual Basic.</summary>
+	internal bool IsVisualBasic(ModuleInfo module) => VisualBasicExpressionCompiler is not null && module.MetadataReader.IsVisualBasic;
+
 	private Func<ICorDebug>? _pendingInProcessFactory;
 	private Action? _pendingInProcessReady;
 

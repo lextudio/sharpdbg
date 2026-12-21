@@ -10,6 +10,8 @@ public class CompiledExpressionEvaluationContext(ICorDebugThread thread, ThreadI
 	/// Used as the root value for identifier resolution, if provided. Primarily for evaluating DebuggerDisplay expressions, which only have access to the current object.
 	public ICorDebugValue? RootValue { get; set; } = rootValue;
 	public IReadOnlyList<EvaluationAlias> Aliases { get; init; } = [];
+	/// What to assign the value of the expression to, in Visual Basic, where an assignment is not an expression
+	public string? AssignmentTarget { get; init; }
 }
 
 public sealed record EvaluationAlias(string Name, string AssemblyQualifiedTypeName, ICorDebugValue Value);

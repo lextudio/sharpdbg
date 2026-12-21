@@ -14,6 +14,7 @@ public static class InterpreterSemantics
 	public static int? Maybe = 3;
 	public static object BoxedLong = 5000000000L;
 	public static WidthHolder Holder = new();
+	public static WidthStruct Resizable = new(1);
 }
 
 public enum SByteEnum : sbyte { Negative = -1, Positive = 1 }

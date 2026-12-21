@@ -66,7 +66,7 @@ public partial class ManagedDebugger
 		if (type.Type is not CorElementType.CLASS) return false;
 		var metadataImport = type.Class.Module.GetMetaDataInterface<IMetaDataImport>();
 		var typeName = metadataImport.GetTypeDefProps(type.Class.Token).szTypeDef;
-		return GeneratedNameParser.GetKind(typeName) is GeneratedNameKind.LambdaDisplayClass;
+		return CompilerGeneratedNames.GetKind(typeName) is GeneratedNameKind.LambdaDisplayClass;
 	}
 
 	/// Walks the compiler-generated closure chain starting at <paramref name="closureValue"/>,
@@ -86,7 +86,7 @@ public partial class ManagedDebugger
 		foreach (var field in fields)
 		{
 			var fieldProps = metadataImport.GetFieldProps(field);
-			if (GeneratedNameParser.GetKind(fieldProps.szField) is GeneratedNameKind.DisplayClassLocalOrField)
+			if (CompilerGeneratedNames.GetKind(fieldProps.szField) is GeneratedNameKind.DisplayClassLocalOrField)
 			{
 				var parentClosureValue = closureValue.UnwrapDebugValueToObject().GetFieldValue(closureClass, field);
 				await AddClosureChainMembers(parentClosureValue, threadId, stackDepth, result, visitedClosures);
@@ -103,6 +103,8 @@ public partial class ManagedDebugger
 		var arguments = corDebugIlFrame.Arguments;
 		if (arguments.Length is 0) return null;
 		var metadataImport = module.Module.GetMetaDataInterface<IMetaDataImport>();
+		// Before any value is read: that can run code in the debuggee, e.g. for a DebuggerDisplay, after which the frame is no longer usable
+		var hoistedArgumentNames = GetNamesHoistedIntoFrameClosures(module, corDebugFunction, corDebugIlFrame);
 
 		// localsScope.Frame.Arguments includes the implicit "this" parameter for instance methods,
 		// but GetParamForMethodIndex does NOT include it - it is named by convention
@@ -114,10 +116,10 @@ public partial class ManagedDebugger
 		{
 			var methodName = methodProps.szMethod;
 			var implicitThisValue = arguments[0];
-			if (methodName is "MoveNext" || methodName.Contains(">b")) // async or lambda
+			if (methodName is "MoveNext" || CompilerGeneratedNames.IsLambdaMethod(methodName)) // async or lambda
 			{
 				var containingClassName = metadataImport.GetTypeDefProps(corDebugFunction.Class.Token).szTypeDef;
-				var classGeneratedNameKind = GeneratedNameParser.GetKind(containingClassName);
+				var classGeneratedNameKind = CompilerGeneratedNames.GetKind(containingClassName);
 				if (classGeneratedNameKind is GeneratedNameKind.StateMachineType or GeneratedNameKind.LambdaDisplayClass)
 				{
 					// In this case, 'this' is actually a compiler generated class that contains a field pointing to the 'this' that the user expects
@@ -129,13 +131,14 @@ public partial class ManagedDebugger
 			}
 			if (implicitThisValue is not null)
 			{
-				await WithFailureHandling(result, "this", async () =>
+				var thisName = IsVisualBasic(module) ? "Me" : "this";
+				await WithFailureHandling(result, thisName, async () =>
 				{
 					var (friendlyTypeName, value, debuggerProxyTypeName, resultIsError) = await GetValueForCorDebugValueAsync(implicitThisValue, threadId, stackDepth, true);
 					VariablePresentationHint? variablePresentationHint = resultIsError ? new VariablePresentationHint { Attributes = AttributesValue.FailedEvaluation } : null;
 					result.Add(new VariableInfo
 					{
-						Name = "this", // Hardcoded - 'this' has no metadata
+						Name = thisName, // 'this' has no metadata
 						Value = value,
 						Type = friendlyTypeName,
 						PresentationHint = variablePresentationHint,
@@ -145,7 +148,6 @@ public partial class ManagedDebugger
 				});
 			}
 		}
-		var hoistedArgumentNames = GetNamesHoistedIntoFrameClosures(module, corDebugFunction, corDebugIlFrame);
 		var skipCount = isStatic ? 0 : 1; // Skip 'this' for instance methods, as we already handled it
 		foreach (var (index, argumentCorDebugValue) in arguments.Skip(skipCount).Index())
 		{
@@ -190,7 +192,8 @@ public partial class ManagedDebugger
 			var metadataImport = corClass.Module.GetMetaDataInterface<IMetaDataImport>();
 			foreach (var field in metadataImport.EnumFields(corClass.Token))
 			{
-				result.Add(metadataImport.GetFieldProps(field).szField);
+				CompilerGeneratedNames.GetKind(metadataImport.GetFieldProps(field).szField, out var name);
+				result.Add(name);
 			}
 		}
 		return result;
@@ -471,18 +474,8 @@ public partial class ManagedDebugger
 			if (fieldName is null) continue;
 			await WithFailureHandling(result, fieldName, async () =>
 			{
-				GeneratedNameParser.TryParseGeneratedName(fieldName, out var generatedNameKind, out var openBracketOffset, out var closeBracketOffset);
-				if (generatedNameKind is GeneratedNameKind.HoistedLocalField)
-				{
-					// e.g. we are in an async method - local variables in the user's method are stored in fields on a generated class, e.g. "<intVar>5__1"
-					// we want to extract "intVar"
-					var originalLocalVariableName = fieldName.AsSpan()[(openBracketOffset + 1)..closeBracketOffset];
-					fieldName = originalLocalVariableName.ToString();
-				}
-				else if (generatedNameKind is not GeneratedNameKind.None)
-				{
-					return;
-				}
+				// E.g. in an async method the local variables are fields of a generated class, and are listed by the names they have in the source
+				if (CompilerGeneratedNames.GetKind(fieldName, out fieldName) is not (GeneratedNameKind.None or GeneratedNameKind.HoistedLocalField)) return;
 				var isLiteral = fieldProps.pdwAttr.IsFdLiteral();
 				var debuggerBrowsableRootHidden = false;
 				var hasDebuggerBrowsableAttribute = metadataImport.TryGetCustomAttributeByName(mdFieldDef, "System.Diagnostics.DebuggerBrowsableAttribute", out var debuggerBrowsableAttributePointer, out var debuggerBrowsableAttributeSize) is Cor.S_OK;

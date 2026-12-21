@@ -798,11 +798,12 @@ public partial class ManagedDebugger
 		return await EvaluateInFrame(expression, threadId, frameStackDepth);
 	}
 
-	private async Task<VariableInfo> EvaluateInFrame(string expression, ThreadId threadId, FrameStackDepth frameStackDepth, EvaluationAlias? boundVariable = null, bool throwOnError = false)
+	/// <param name="assignmentTarget">What to assign the expression to, in a Visual Basic frame. The result then has no value</param>
+	private async Task<VariableInfo> EvaluateInFrame(string expression, ThreadId threadId, FrameStackDepth frameStackDepth, EvaluationAlias? boundVariable = null, bool throwOnError = false, string? assignmentTarget = null)
 	{
 		var thread = GetThread(threadId);
 
-		var evalContext = new CompiledExpressionEvaluationContext(thread, threadId, frameStackDepth) { Aliases = boundVariable is null ? await GetAliases(expression, thread) : [boundVariable, .. await GetAliases(expression, thread)] };
+		var evalContext = new CompiledExpressionEvaluationContext(thread, threadId, frameStackDepth) { AssignmentTarget = assignmentTarget, Aliases = boundVariable is null ? await GetAliases(expression, thread) : [boundVariable, .. await GetAliases(expression, thread)] };
 		ArgumentNullException.ThrowIfNull(_expressionEvaluator);
 		using var result = await _expressionEvaluator.Evaluate(expression, evalContext);
 
@@ -819,6 +820,7 @@ public partial class ManagedDebugger
 				VariablesReference = 0
 			};
 		}
+		if (assignmentTarget is not null) return new VariableInfo { Name = null!, Value = "", Type = null, VariablesReference = 0 };
 		var (friendlyTypeName, value, debuggerProxyTypeName, resultIsError) = await GetValueForCorDebugValueAsync(result.Value!, threadId, frameStackDepth, true);
 		VariablePresentationHint? variablePresentationHint = resultIsError ? new VariablePresentationHint { Attributes = AttributesValue.FailedEvaluation } : null;
 		var variablesReference = GetVariablesReference(result.Value!, friendlyTypeName, threadId, frameStackDepth, debuggerProxyTypeName);

@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\SharpDbg.Infrastructure\SharpDbg.Infrastructure.csproj" />
+    <ProjectReference Include="..\Microsoft.CodeAnalysis.VisualBasic.ExpressionCompiler\Microsoft.CodeAnalysis.VisualBasic.ExpressionCompiler.vbproj" />
     <ProjectReference Include="..\SharpDbg.DapProtocol\SharpDbg.DapProtocol.csproj" />
   </ItemGroup>
 

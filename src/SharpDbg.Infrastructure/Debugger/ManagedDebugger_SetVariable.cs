@@ -21,12 +21,18 @@ public partial class ManagedDebugger
 		if (_variableManager.GetReference(variablesReferenceInt) is not { } variablesReference) throw new ArgumentException("Invalid variables reference");
 		// Boxes a $ReturnValue the new value names, as code that runs in the debuggee once the target is known can invalidate it
 		await GetAliases(value, GetThread(variablesReference.ThreadId));
-		var (target, container) = GetAssignmentTarget(variablesReference, name);
+		var frame = GetIlFrameForThreadIdAndStackDepth(variablesReference.ThreadId, variablesReference.FrameStackDepth);
+		var visualBasic = IsVisualBasic(GetModuleInfoForModule(frame.Function.Module));
+		var (target, container) = GetAssignmentTarget(variablesReference, name, visualBasic);
 		var boundVariable = container is null ? null : new EvaluationAlias(ContainerAlias, GetAssemblyQualifiedTypeName(container.UnwrapDebugValue().ExactType), container);
-		return await EvaluateInFrame($"{target} = {value}", variablesReference.ThreadId, variablesReference.FrameStackDepth, boundVariable, throwOnError: true);
+		if (visualBasic is false) return await EvaluateInFrame($"{target} = {value}", variablesReference.ThreadId, variablesReference.FrameStackDepth, boundVariable, throwOnError: true);
+
+		// In Visual Basic an assignment is a statement, without a value. As an expression it is a comparison
+		await EvaluateInFrame(value, variablesReference.ThreadId, variablesReference.FrameStackDepth, boundVariable, throwOnError: true, assignmentTarget: target);
+		return await EvaluateInFrame(target, variablesReference.ThreadId, variablesReference.FrameStackDepth, boundVariable, throwOnError: true);
 	}
 
-	private (string Target, ICorDebugValue? Container) GetAssignmentTarget(VariablesReference variablesReference, string name)
+	private (string Target, ICorDebugValue? Container) GetAssignmentTarget(VariablesReference variablesReference, string name, bool visualBasic)
 	{
 		switch (variablesReference.ReferenceKind)
 		{
@@ -46,14 +52,19 @@ public partial class ManagedDebugger
 				throw new InvalidOperationException($"Variables in '{variablesReference.ReferenceKind}' cannot be set");
 		}
 
-		static string RequireIdentifier(string name)
+		string RequireIdentifier(string name)
 		{
 			if (SyntaxFacts.IsValidIdentifier(name) is false) throw new InvalidOperationException($"'{name}' cannot be set");
+			if (visualBasic) return $"[{name}]";
 			return SyntaxFacts.GetKeywordKind(name) is not SyntaxKind.None || SyntaxFacts.GetContextualKeywordKind(name) is not SyntaxKind.None
 				? $"@{name}"
 				: name;
 		}
-		static string RequireArrayIndex(string name) => ArrayIndexName().IsMatch(name) ? name : throw new InvalidOperationException($"'{name}' cannot be set");
+		string RequireArrayIndex(string name)
+		{
+			if (ArrayIndexName().IsMatch(name) is false) throw new InvalidOperationException($"'{name}' cannot be set");
+			return visualBasic ? $"({name[1..^1]})" : name;
+		}
 	}
 
 	[GeneratedRegex(@"^\[\d+(, \d+)*\]$")]

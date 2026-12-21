@@ -322,6 +322,9 @@ public class EvalTests(ITestOutputHelper testOutputHelper)
 		debugProtocolHost.Evaluate(stackFrameId, "InterpreterSemantics.Holder.Box = new WidthStruct(7)").Result.Should().Be("{DebuggableConsoleApp.WidthStruct}");
 		debugProtocolHost.Evaluate(stackFrameId, "InterpreterSemantics.Holder.Box.Width").Result.Should().Be("7");
 		debugProtocolHost.Evaluate(stackFrameId, "new WidthStruct(5).Width").Result.Should().Be("5");
+		// A setter changes the struct itself, not a copy
+		debugProtocolHost.Evaluate(stackFrameId, "InterpreterSemantics.Resizable.Width = 6").Result.Should().Be("6");
+		debugProtocolHost.Evaluate(stackFrameId, "InterpreterSemantics.Resizable.Width").Result.Should().Be("6");
 		// out var read back through unbox.any
 		debugProtocolHost.Evaluate(stackFrameId, "int.TryParse(\"7\", out var parsed) ? parsed : -1").Result.Should().Be("7");
 		// Array initializers copy the data the evaluation assembly carries
