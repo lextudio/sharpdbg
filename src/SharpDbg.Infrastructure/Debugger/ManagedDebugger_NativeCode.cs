@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using ICorDebugSharp;
+using SharpDbg.Infrastructure.Debugger.Breakpoints;
 using ZLinq;
 
 namespace SharpDbg.Infrastructure.Debugger;
@@ -14,7 +15,10 @@ public record NativeCodeLine(int NativeOffset, string? FilePath, int StartLine, 
 public partial class ManagedDebugger
 {
 	/// <summary>The code of the method that has the address, if it is on the stack of a thread</summary>
-	public NativeMethodCode? GetNativeMethodCode(ulong address)
+	public NativeMethodCode? GetNativeMethodCode(ulong address) =>
+		FindNativeCode(address) is var (frame, code) ? ReadNativeMethodCode(frame, code, code.CodeChunks) : null;
+
+	private (ICorDebugILFrame Frame, ICorDebugCode Code)? FindNativeCode(ulong address)
 	{
 		GetStoppedProcess();
 		foreach (var thread in _threads.Values)
@@ -26,7 +30,7 @@ public partial class ManagedDebugger
 					if (frame is not ICorDebugILFrame ilFrame || GetNativeCode(frame) is not { } code) continue;
 					var chunks = code.CodeChunks;
 					if (chunks.AsValueEnumerable().Any(chunk => address >= chunk.startAddr.Value && address < chunk.startAddr.Value + chunk.length) is false) continue;
-					return ReadNativeMethodCode(ilFrame, code, chunks);
+					return (ilFrame, code);
 				}
 			}
 			catch (COMException ex)
@@ -35,6 +39,58 @@ public partial class ManagedDebugger
 			}
 		}
 		return null;
+	}
+
+	private void BindAddressBreakpoint(AddressBreakpoint bp, Func<NativeMethodCode, ulong, bool> isInstructionStart)
+	{
+		if (ConditionContainsLambda(bp.Condition))
+		{
+			bp.Binding = new BreakpointBinding.Rejected(LambdaConditionNotSupportedMessage);
+			return;
+		}
+		// Breakpoints on the same instruction share the runtime's, as those on the same statement do. So one the client changes, e.g. its
+		// condition, stays bound even when the debuggee runs
+		if (_breakpointManager.GetAllBreakpoints().OfType<AddressBreakpoint>().FirstOrDefault(other => other.Address == bp.Address && other.Verified) is { Binding: BreakpointBinding.AddressBound shared })
+		{
+			bp.Binding = shared;
+			return;
+		}
+		if (IsDump || _run is not RunState.Stopped)
+		{
+			bp.Binding = new BreakpointBinding.Unbound(IsDump ? "A dump has no breakpoints, as its code does not run." : "A breakpoint on an instruction can only be set while the program is stopped.");
+			return;
+		}
+		try
+		{
+			if (FindNativeCode(bp.Address) is not var (frame, code))
+			{
+				bp.Binding = new BreakpointBinding.Unbound("No method on the stack has code at this address.");
+				return;
+			}
+			if (isInstructionStart(ReadNativeMethodCode(frame, code, code.CodeChunks), bp.Address) is false)
+			{
+				bp.Binding = new BreakpointBinding.Unbound("No instruction starts at this address.");
+				return;
+			}
+			var nativeOffset = 0ul;
+			foreach (var chunk in code.CodeChunks)
+			{
+				if (bp.Address >= chunk.startAddr.Value && bp.Address < chunk.startAddr.Value + chunk.length)
+				{
+					nativeOffset += bp.Address - chunk.startAddr.Value;
+					break;
+				}
+				nativeOffset += chunk.length;
+			}
+			var corBreakpoint = code.CreateBreakpoint(checked((int)nativeOffset));
+			corBreakpoint.Activate(true);
+			bp.Binding = new BreakpointBinding.AddressBound(corBreakpoint, frame.Function.Module.BaseAddress);
+		}
+		catch (Exception ex)
+		{
+			_logger?.Invoke($"Error binding the breakpoint at 0x{bp.Address:X}: {ex.Message}");
+			bp.Binding = new BreakpointBinding.Unbound($"Error binding breakpoint: {ex.Message}");
+		}
 	}
 
 	/// <summary>The machine code a frame runs. An IL frame's own code is its IL</summary>

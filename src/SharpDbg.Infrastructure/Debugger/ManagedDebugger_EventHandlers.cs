@@ -227,6 +227,11 @@ public partial class ManagedDebugger
 					OnBreakpointChanged?.Invoke(breakpoint);
 					break;
 
+				case AddressBreakpoint { Binding: BreakpointBinding.AddressBound bound } when bound.ModuleBaseAddress == baseAddress:
+					breakpoint.Binding = new BreakpointBinding.Unbound("The code with this address has been unloaded.");
+					OnBreakpointChanged?.Invoke(breakpoint);
+					break;
+
 				case SourceBreakpoint { Binding: BreakpointBinding.SourceBound bound } source when bound.ModuleBaseAddress == baseAddress:
 					source.Binding = new BreakpointBinding.Unbound(NoSymbolsForDocumentMessage);
 					TryBindBreakpoint(source);
@@ -313,13 +318,16 @@ public partial class ManagedDebugger
 			return;
 		}
 
+		// A breakpoint on an instruction and one on the statement it starts are two to the runtime. The thread has not moved since the
+		// stop for the first, so the second is counted and logs its message, but does not stop again
+		var isReported = _reportedHit is { } reported && reported.ThreadId == corThread.Id && reported.Address == GetInstructionAddress(corThread.ActiveFrame);
 		var hitBreakpoints = new List<BreakpointInfo>();
 		foreach (var managedBreakpoint in managedBreakpoints)
 		{
 			if (await ProcessBreakpointHit(corThread, managedBreakpoint)) hitBreakpoints.Add(managedBreakpoint);
 		}
 
-		if (hitBreakpoints.Count is 0)
+		if (hitBreakpoints.Count is 0 || isReported)
 		{
 			ContinueWithVariableClear();
 			return;
@@ -327,6 +335,16 @@ public partial class ManagedDebugger
 
 		EndStep();
 		ReportBreakpointStop(corThread, hitBreakpoints);
+		_reportedHit = HasQueuedCallbacks() && GetInstructionAddress(corThread.ActiveFrame) is { } address ? (corThread.Id, address) : null;
+	}
+
+	/// <summary>Where the breakpoint of the stop was hit, for as long as callbacks of that same stop are queued</summary>
+	private (int ThreadId, ulong Address)? _reportedHit;
+
+	/// <summary>Called before every continue: with nothing queued the threads run, and the next hit is another one</summary>
+	private void ForgetReportedHitUnlessQueued()
+	{
+		if (_reportedHit is not null && HasQueuedCallbacks() is false) _reportedHit = null;
 	}
 
 	private void ReportBreakpointStop(ICorDebugThread corThread, List<BreakpointInfo> hitBreakpoints)
@@ -335,8 +353,8 @@ public partial class ManagedDebugger
 		var firstHitBreakpoint = hitBreakpoints[0];
 		switch (firstHitBreakpoint)
 		{
-			case FunctionBreakpoint:
-				// There exists a 'function breakpoint' type, but netcoredbg et al do not use it, so lets just use 'breakpoint'
+			case FunctionBreakpoint or AddressBreakpoint:
+				// There exists a 'function breakpoint' type, and an 'instruction breakpoint' one, but netcoredbg et al do not use it, so lets just use 'breakpoint'
 				ReportStopAtActiveFrame(corThread, "breakpoint", hitBreakpointIds);
 				return;
 			case SourceBreakpoint source:
@@ -457,6 +475,18 @@ public partial class ManagedDebugger
 				ContinueWithVariableClear();
 				return;
 			}
+		}
+		if (step is StepState.Instruction instruction)
+		{
+			EndStep();
+			if (instruction.SkipsNonUserCode && stepCompleteEventArgs.Reason is CorDebugStepReason.STEP_CALL && corThread.ActiveFrame is ICorDebugILFrame called && IsUserCodeFrame(called) is false)
+			{
+				StartStep(new StepState.Instruction(CreateStepper(corThread, StepType.StepOut, justMyCode: false)));
+				ContinueWithVariableClear();
+				return;
+			}
+			ReportStopAtActiveFrame(corThread, "step");
+			return;
 		}
 		if (stepCompleteEventArgs.Reason is CorDebugStepReason.STEP_RETURN) await AddReturnValueOfLeftMethod(corThread);
 		var ilFrame = (ICorDebugILFrame)corThread.ActiveFrame;

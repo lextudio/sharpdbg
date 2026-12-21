@@ -35,7 +35,8 @@ public partial class ManagedDebugger
 		var location = breakpoint switch
 		{
 			SourceBreakpoint source => $"{source.FilePath}:{source.Line}",
-			FunctionBreakpoint function => function.FunctionName
+			FunctionBreakpoint function => function.FunctionName,
+			AddressBreakpoint address => $"0x{address.Address:X}"
 		};
 		OnImportantOutput?.Invoke($"Breakpoint error: {message} - {location}\n");
 

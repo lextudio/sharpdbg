@@ -26,6 +26,13 @@ public closed record StepState
 	/// <summary>A CLR step, which ends at the next line, or is followed by another step if it lands somewhere the user cannot see</summary>
 	public sealed record Simple(ICorDebugStepper Stepper) : StepState;
 
+	/// <summary>A CLR step of one machine instruction, which ends wherever it lands</summary>
+	/// <param name="SkipsNonUserCode">
+	/// Whether a call into code that is not the user's is stepped out of again. The runtime does not combine a stepper's own Just My Code
+	/// with stops in prologs
+	/// </param>
+	public sealed record Instruction(ICorDebugStepper Stepper, bool SkipsNonUserCode = false) : StepState;
+
 	/// <summary>An async step out after the awaited task completed: stepping out to the first user code frame, the awaiting caller</summary>
 	public sealed record StepOutToAwaitingUserFrame(ICorDebugStepper Stepper) : StepState;
 
@@ -76,6 +83,7 @@ public closed record StepState
 	{
 		Idle or RunToStateMachineStart or AwaitingResume or AwaitingTaskCompletion => null,
 		Simple step => step.Stepper,
+		Instruction step => step.Stepper,
 		FinishAwait step => step.Stepper,
 		RuntimeAsyncAwait step => step.Stepper,
 		StepOutToAwaitingUserFrame step => step.Stepper,
@@ -85,7 +93,7 @@ public closed record StepState
 
 	public ICorDebugFunctionBreakpoint? CorBreakpoint => this switch
 	{
-		Idle or Simple or FinishAwait or StepOutToAwaitingUserFrame or StepOutToKickoffCaller => null,
+		Idle or Simple or Instruction or FinishAwait or StepOutToAwaitingUserFrame or StepOutToKickoffCaller => null,
 		RunToStateMachineStart step => step.Breakpoint,
 		AwaitingYield step => step.YieldBreakpoint,
 		AwaitingResume step => step.ResumeBreakpoint,

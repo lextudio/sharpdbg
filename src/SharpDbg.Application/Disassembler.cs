@@ -79,6 +79,18 @@ internal static class Disassembler
 		return result;
 	}
 
+	/// <summary>Whether an instruction of the method starts at the address</summary>
+	public static bool IsInstructionStart(NativeMethodCode method, ulong address)
+	{
+		var instructions = new List<Instruction>();
+		using var disassembler = Create();
+		foreach (var chunk in method.Chunks)
+		{
+			if (address >= chunk.Address && address < chunk.Address + (ulong)chunk.Code.Length) Decode(disassembler, chunk.Address, chunk.Code, chunk.NativeOffset, instructions);
+		}
+		return instructions.Exists(instruction => instruction.Address == address && instruction.Text is not null);
+	}
+
 	private static int FindLine(NativeMethodCode method, int nativeOffset)
 	{
 		for (var i = method.Lines.Count - 1; i >= 0; i--)

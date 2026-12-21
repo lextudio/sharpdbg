@@ -112,7 +112,8 @@ public partial class ManagedDebugger
 				"$FILEPOS" => breakpoint switch
 				{
 					SourceBreakpoint source => $"{source.FilePath}:{source.Line}",
-					FunctionBreakpoint function => function.FunctionName
+					FunctionBreakpoint function => function.FunctionName,
+					AddressBreakpoint address => $"0x{address.Address:X}"
 				},
 				"$HITCOUNT" => breakpoint.HitCount.ToString(),
 				_ => token

@@ -410,6 +410,7 @@ public partial class ManagedDebugger
 	{
 		Guard.Against.Null(CorProcess);
 		if (TryReportHeldStepStop()) return;
+		ForgetReportedHitUnlessQueued();
 		RestoreThreadStatesAfterEvaluations();
 		CorProcess.Continue(false);
 	}
@@ -488,6 +489,7 @@ public partial class ManagedDebugger
 		ClearStopState();
 		ClearReturnValues();
 		RestoreThreadStatesAfterEvaluations();
+		ForgetReportedHitUnlessQueued();
 		SetThreadsToResume(threadId, singleThread);
 
 		// The runtime counts stops, and only reports a superfluous continue when the count is zero, i.e. the process is already running.

@@ -162,6 +162,7 @@ public partial class ManagedDebugger
 		}
 		finally
 		{
+			ForgetReportedHitUnlessQueued();
 			CorProcess?.Continue(false);
 		}
 	}

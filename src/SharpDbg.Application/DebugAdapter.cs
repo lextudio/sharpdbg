@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Ardalis.GuardClauses;
 using SharpDbg.Application.Protocol;
 using SharpDbg.Infrastructure.Debugger;
+using AddressBreakpoint = SharpDbg.Infrastructure.Debugger.Breakpoints.AddressBreakpoint;
 using FunctionBreakpoint = SharpDbg.Infrastructure.Debugger.Breakpoints.FunctionBreakpoint;
 using SourceBreakpoint = SharpDbg.Infrastructure.Debugger.Breakpoints.SourceBreakpoint;
 using SharpDbg.Infrastructure.Debugger.Models;
@@ -127,6 +128,7 @@ public class DebugAdapter : IDapRequestHandler
 		RestartArguments args => Respond(args, HandleRestartAsync),
 		ConfigurationDoneArguments args => Respond(args, HandleConfigurationDoneAsync),
 		SetBreakpointsArguments args => Respond(args, HandleSetBreakpointsAsync),
+		SetInstructionBreakpointsArguments args => Respond(args, HandleSetInstructionBreakpointsAsync),
 		SetFunctionBreakpointsArguments args => Respond(args, HandleSetFunctionBreakpointsAsync),
 		SetExceptionBreakpointsArguments args => Respond(args, HandleSetExceptionBreakpointsAsync),
 		ThreadsArguments args => Respond(args, HandleThreadsAsync),
@@ -337,7 +339,7 @@ public class DebugAdapter : IDapRequestHandler
 				Reason = BreakpointEvent.ReasonValue.Changed,
 				Breakpoint = breakpoint switch
 				{
-					FunctionBreakpoint => new DapBreakpoint
+					FunctionBreakpoint or AddressBreakpoint => new DapBreakpoint
 					{
 						Id = breakpoint.Id,
 						Verified = breakpoint.Verified,
@@ -535,6 +537,8 @@ public class DebugAdapter : IDapRequestHandler
 		{
 			SupportsConfigurationDoneRequest = true,
 			SupportsFunctionBreakpoints = true,
+			SupportsInstructionBreakpoints = true,
+			SupportsSteppingGranularity = true,
 			SupportsConditionalBreakpoints = true,
 			SupportsHitConditionalBreakpoints = true,
 			SupportsLogPoints = true,
@@ -741,7 +745,8 @@ public class DebugAdapter : IDapRequestHandler
 		}
 	}
 
-	/// <summary>Sets the breakpoints the client had before a restart on the new debugger, as the initial setBreakpoints round would.</summary>
+	/// <summary>Sets the breakpoints the client had before a restart on the new debugger, as the initial setBreakpoints round would.
+	/// Not those on instructions, whose addresses mean nothing in the new process.</summary>
 	private void ReapplyBreakpoints()
 	{
 		foreach (var (sourcePath, requests) in _sourceBreakpoints)
@@ -830,6 +835,21 @@ public class DebugAdapter : IDapRequestHandler
 					Message = bp.Message
 				}).ToList()
 			};
+		});
+	}
+
+	private ValueTask<DapResult<SetInstructionBreakpointsResponse>> HandleSetInstructionBreakpointsAsync(SetInstructionBreakpointsArguments arguments)
+	{
+		var requests = arguments.Breakpoints.Select(bp => new SharpDbgInstructionBreakpointRequest(bp.InstructionReference, bp.Offset ?? 0, bp.Condition, bp.HitCondition)).ToArray();
+		return RunLocked<SetInstructionBreakpointsResponse>("Failed to set instruction breakpoints", () => new SetInstructionBreakpointsResponse
+		{
+			Breakpoints = _debugger.SetInstructionBreakpoints(requests, Disassembler.IsInstructionStart).Select(bp => new DapBreakpoint
+			{
+				Id = bp.Id,
+				Verified = bp.Verified,
+				Message = bp.Message,
+				InstructionReference = $"0x{bp.Address:X}"
+			}).ToList()
 		});
 	}
 
@@ -1152,7 +1172,7 @@ public class DebugAdapter : IDapRequestHandler
 	{
 		return RunLocked<NextResponse>("Failed to step", async () =>
 		{
-			await _debugger.StepNext(arguments.ThreadId, arguments.SingleThread is true);
+			await _debugger.StepNext(arguments.ThreadId, arguments.SingleThread is true, arguments.Granularity == SteppingGranularity.Instruction);
 			return new NextResponse();
 		});
 	}
@@ -1161,7 +1181,7 @@ public class DebugAdapter : IDapRequestHandler
 	{
 		return RunLocked<StepInResponse>("Failed to step in", async () =>
 		{
-			await _debugger.StepIn(arguments.ThreadId, arguments.SingleThread is true, arguments.TargetId);
+			await _debugger.StepIn(arguments.ThreadId, arguments.SingleThread is true, arguments.TargetId, arguments.Granularity == SteppingGranularity.Instruction);
 			return new StepInResponse();
 		});
 	}

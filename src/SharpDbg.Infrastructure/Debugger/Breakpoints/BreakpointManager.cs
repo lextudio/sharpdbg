@@ -66,6 +66,23 @@ public class BreakpointManager
 		}
 	}
 
+	public AddressBreakpoint CreateAddressBreakpoint(ulong address, SharpDbgInstructionBreakpointRequest request)
+	{
+		lock (_lock)
+		{
+			var bp = new AddressBreakpoint
+			{
+				Id = _nextBreakpointId++,
+				Address = address,
+				Request = request,
+				Condition = request.Condition,
+				HitCondition = HitCondition.Parse(request.HitCondition)
+			};
+			_breakpoints[bp.Id] = bp;
+			return bp;
+		}
+	}
+
 	public void ClearFunctionBreakpoints()
 	{
 		lock (_lock)

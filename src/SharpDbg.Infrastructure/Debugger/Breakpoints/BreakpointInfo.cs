@@ -3,7 +3,8 @@ using ICorDebugSharp;
 namespace SharpDbg.Infrastructure.Debugger.Breakpoints;
 
 /// <summary>
-/// A user breakpoint: a <see cref="SourceBreakpoint"/> on a line, or a <see cref="FunctionBreakpoint"/> on every method matching a name
+/// A user breakpoint: a <see cref="SourceBreakpoint"/> on a line, a <see cref="FunctionBreakpoint"/> on every method matching a name,
+/// or an <see cref="AddressBreakpoint"/> on a machine instruction
 /// </summary>
 public closed class BreakpointInfo
 {
@@ -17,25 +18,27 @@ public closed class BreakpointInfo
 		set
 		{
 			if (field is BreakpointBinding.Rejected) throw new InvalidOperationException($"Breakpoint {Id} was rejected, so it cannot change state");
-			if (value is BreakpointBinding.SourceBound && this is not SourceBreakpoint || value is BreakpointBinding.FunctionBound && this is not FunctionBreakpoint)
-				throw new InvalidOperationException($"Breakpoint {Id} cannot be bound as a {(this is FunctionBreakpoint ? "source" : "function")} breakpoint");
+			if (value is BreakpointBinding.SourceBound && this is not SourceBreakpoint || value is BreakpointBinding.FunctionBound && this is not FunctionBreakpoint
+			    || value is BreakpointBinding.AddressBound && this is not AddressBreakpoint)
+				throw new InvalidOperationException($"Breakpoint {Id}, a {GetType().Name}, cannot be bound as {value.GetType().Name}");
 			field = value;
 		}
 	} = new BreakpointBinding.Unbound(NotProcessedMessage);
 
-	public bool Verified => Binding is BreakpointBinding.SourceBound or BreakpointBinding.FunctionBound;
+	public bool Verified => Binding is BreakpointBinding.SourceBound or BreakpointBinding.FunctionBound or BreakpointBinding.AddressBound;
 
 	public string? Message => Binding switch
 	{
 		BreakpointBinding.Unbound unbound => unbound.Message,
 		BreakpointBinding.Rejected rejected => rejected.Message,
-		BreakpointBinding.SourceBound or BreakpointBinding.FunctionBound => null
+		BreakpointBinding.SourceBound or BreakpointBinding.FunctionBound or BreakpointBinding.AddressBound => null
 	};
 
 	public IEnumerable<ICorDebugFunctionBreakpoint> CorBreakpoints => Binding switch
 	{
 		BreakpointBinding.SourceBound bound => [bound.CorBreakpoint, .. bound.AlsoBound.Select(also => also.CorBreakpoint)],
 		BreakpointBinding.FunctionBound bound => bound.Bindings.Select(binding => binding.CorBreakpoint),
+		BreakpointBinding.AddressBound bound => [bound.CorBreakpoint],
 		BreakpointBinding.Unbound or BreakpointBinding.Rejected => []
 	};
 
@@ -69,4 +72,12 @@ public sealed class SourceBreakpoint : BreakpointInfo
 public sealed class FunctionBreakpoint : BreakpointInfo
 {
 	public required string FunctionName { get; init; }
+}
+
+/// <summary>A breakpoint on one machine instruction. The address is only valid for the code the runtime has there now</summary>
+public sealed class AddressBreakpoint : BreakpointInfo
+{
+	public required ulong Address { get; init; }
+	/// <summary>As the client sent it: a breakpoint it sends again unchanged is kept, with its hit count</summary>
+	public required SharpDbgInstructionBreakpointRequest Request { get; init; }
 }

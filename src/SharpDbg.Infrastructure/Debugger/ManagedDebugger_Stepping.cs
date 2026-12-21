@@ -59,7 +59,7 @@ public partial class ManagedDebugger
 	/// <summary>
 	/// Start a step requested by the user, and continue
 	/// </summary>
-	private async Task StartUserStep(int threadId, StepType stepType, bool singleThread, StepInTarget? target = null)
+	private async Task StartUserStep(int threadId, StepType stepType, bool singleThread, StepInTarget? target = null, bool byInstruction = false)
 	{
 		if (_run is not RunState.Stopped)
 		{
@@ -74,8 +74,9 @@ public partial class ManagedDebugger
 
 		_singleThreadStep = singleThread;
 		_steppingInto = target;
-		StartStep(await _asyncStepper.TryCreateAsyncStep(thread, stepType) ?? new StepState.Simple(CreateStepper(thread, stepType)));
-		if (stepType is not StepType.StepOut) TryWatchReturnValues(thread, stepType);
+		StartStep(byInstruction ? CreateInstructionStep(thread, stepType is StepType.StepIn)
+			: await _asyncStepper.TryCreateAsyncStep(thread, stepType) ?? new StepState.Simple(CreateStepper(thread, stepType)));
+		if (stepType is not StepType.StepOut && byInstruction is false) TryWatchReturnValues(thread, stepType);
 		try
 		{
 			ContinueFromStop(threadId, singleThread);
@@ -251,6 +252,21 @@ public partial class ManagedDebugger
 		}
 
 		return stepper;
+	}
+
+	/// <summary>
+	/// Create and activate a step of one machine instruction, without continuing execution
+	/// </summary>
+	private StepState.Instruction CreateInstructionStep(ICorDebugThread thread, bool stepIn)
+	{
+		var frame = thread.ActiveFrame;
+		var stepper = frame.CreateStepper();
+		stepper.SetInterceptMask(CorDebugIntercept.INTERCEPT_ALL & ~(CorDebugIntercept.INTERCEPT_SECURITY | CorDebugIntercept.INTERCEPT_CLASS_INIT));
+		// The instructions of a prolog, and others without IL, are stepped through like the rest. Unmanaged code is not shown, so it is stepped over
+		stepper.SetUnmappedStopMask(CorDebugUnmappedStop.STOP_PROLOG | CorDebugUnmappedStop.STOP_EPILOG | CorDebugUnmappedStop.STOP_NO_MAPPING_INFO | CorDebugUnmappedStop.STOP_OTHER_UNMAPPED);
+		stepper.Step(stepIn);
+		// Only a call from the user's code is subject to Just My Code: within other code, the user asked for its instructions
+		return new StepState.Instruction(stepper, stepIn && _justMyCode && IsUserCodeFrame((ICorDebugILFrame)frame));
 	}
 
 	/// <summary>

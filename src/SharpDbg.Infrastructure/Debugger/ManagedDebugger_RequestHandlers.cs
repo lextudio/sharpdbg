@@ -18,6 +18,9 @@ namespace SharpDbg.Infrastructure.Debugger;
 
 public record SharpDbgBreakpointRequest(int Line, string? Condition = null, string? HitCondition = null, int? Column = null, string? LogMessage = null, bool Snapshot = false);
 public record SharpDbgFunctionBreakpointRequest(string Name, string? Condition = null, string? HitCondition = null);
+
+/// <summary>A breakpoint on the machine instruction at an address</summary>
+public record SharpDbgInstructionBreakpointRequest(string InstructionReference, long Offset = 0, string? Condition = null, string? HitCondition = null);
 public record SharpDbgExceptionBreakpointRequest(SharpDbgExceptionBreakpointFilter Filter, string? Condition = null);
 public enum SharpDbgExceptionBreakpointFilter { All, UserUnhandled, Unhandled }
 
@@ -299,6 +302,7 @@ public partial class ManagedDebugger
 		if (TryReportHeldStepStop()) return;
 		ClearStopState();
 		RestoreThreadStatesAfterEvaluations();
+		ForgetReportedHitUnlessQueued();
 
 		CorProcess.Continue(false);
 	}
@@ -329,20 +333,20 @@ public partial class ManagedDebugger
 	/// <summary>
 	/// Step to the next line
 	/// </summary>
-	public async Task StepNext(int threadId, bool singleThread = false)
+	public async Task StepNext(int threadId, bool singleThread = false, bool byInstruction = false)
 	{
-		_logger?.Invoke($"StepNext on thread {threadId}{(singleThread ? " (single thread)" : null)}");
-		await StartUserStep(threadId, StepType.StepOver, singleThread);
+		_logger?.Invoke($"StepNext on thread {threadId}{(singleThread ? " (single thread)" : null)}{(byInstruction ? " (instruction)" : null)}");
+		await StartUserStep(threadId, StepType.StepOver, singleThread, byInstruction: byInstruction);
 	}
 
 	/// <summary>
 	/// Step into
 	/// </summary>
 	/// <param name="targetId">The call to stop in, from <see cref="GetStepInTargets"/>, or null for the first one</param>
-	public async Task StepIn(int threadId, bool singleThread = false, int? targetId = null)
+	public async Task StepIn(int threadId, bool singleThread = false, int? targetId = null, bool byInstruction = false)
 	{
-		_logger?.Invoke($"StepIn on thread {threadId}{(singleThread ? " (single thread)" : null)}");
-		await StartUserStep(threadId, StepType.StepIn, singleThread, targetId is { } id ? ResolveStepInTarget(threadId, id) : null);
+		_logger?.Invoke($"StepIn on thread {threadId}{(singleThread ? " (single thread)" : null)}{(byInstruction ? " (instruction)" : null)}");
+		await StartUserStep(threadId, StepType.StepIn, singleThread, targetId is { } id && byInstruction is false ? ResolveStepInTarget(threadId, id) : null, byInstruction);
 	}
 
 	/// <summary>
@@ -432,6 +436,36 @@ public partial class ManagedDebugger
 				bp.Binding = new BreakpointBinding.Rejected(ex.Message);
 			}
 			result.Add(bp);
+		}
+		return result;
+	}
+
+	/// <summary>
+	/// Set the breakpoints on machine instructions. Those the client had already set stay as they are, as their method may not be on the
+	/// stack any more, nor the debuggee stopped
+	/// </summary>
+	/// <param name="isInstructionStart">Whether an instruction starts at the address: a breakpoint inside one would break the program's code</param>
+	public List<AddressBreakpoint> SetInstructionBreakpoints(SharpDbgInstructionBreakpointRequest[] breakpoints, Func<NativeMethodCode, ulong, bool> isInstructionStart)
+	{
+		var requests = breakpoints.Select(request => (Request: request with { Condition = string.IsNullOrWhiteSpace(request.Condition) ? null : request.Condition }, Address: GetMemoryAddress(request.InstructionReference, request.Offset))).ToList();
+		var existing = _breakpointManager.GetAllBreakpoints().OfType<AddressBreakpoint>().ToList();
+		var result = new List<AddressBreakpoint>();
+		foreach (var (request, address) in requests)
+		{
+			if (existing.FirstOrDefault(bp => bp.Verified && bp.Address == address && bp.Condition == request.Condition && bp.Request.HitCondition == request.HitCondition) is { } kept)
+			{
+				existing.Remove(kept);
+				result.Add(kept);
+				continue;
+			}
+			var bp = _breakpointManager.CreateAddressBreakpoint(address, request);
+			BindAddressBreakpoint(bp, isInstructionStart);
+			result.Add(bp);
+		}
+		foreach (var bp in existing)
+		{
+			_breakpointManager.RemoveBreakpoint(bp.Id);
+			foreach (var corBreakpoint in bp.CorBreakpoints) DeactivateIfUnused(corBreakpoint);
 		}
 		return result;
 	}

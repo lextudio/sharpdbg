@@ -7,7 +7,7 @@ namespace SharpDbg.Infrastructure.Debugger.Breakpoints;
 /// Whether a breakpoint is bound to code in the debuggee. The breakpoint is reported to the client as verified only when it is bound
 /// </summary>
 /// <remarks>
-/// Every breakpoint starts <see cref="Unbound"/>. It becomes <see cref="SourceBound"/> or <see cref="FunctionBound"/> when a
+/// Every breakpoint starts <see cref="Unbound"/>. It becomes <see cref="SourceBound"/>, <see cref="FunctionBound"/> or <see cref="AddressBound"/> when a
 /// loaded module has code for it, and goes back to <see cref="Unbound"/> when the module(s) it is bound in unload.
 /// A <see cref="Rejected"/> breakpoint never changes state.
 /// </remarks>
@@ -37,4 +37,7 @@ public closed record BreakpointBinding
 			? throw new ArgumentException("A bound function breakpoint must have at least one binding", nameof(Bindings))
 			: Bindings;
 	}
+
+	/// <summary>A breakpoint bound to one machine instruction of the module's code</summary>
+	public sealed record AddressBound(ICorDebugFunctionBreakpoint CorBreakpoint, CORDB_ADDRESS ModuleBaseAddress) : BreakpointBinding;
 }
