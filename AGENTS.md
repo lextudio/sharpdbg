@@ -26,6 +26,7 @@ upstream's code or interests change.
 | Follow up dncdbg 1.4: exception conditions, unhandled filter, logpoint tokens | Upstream's exception conditions are deterministic and follow Visual Studio (`!` negates the whole condition); per-type `!` and wildcards are a semantic extension, not a fix. |
 | Honour expressionEvaluationOptions allowToString and showRawValues | vsdbg launch options, not DAP. |
 | Report memoryReference and instructionPointerReference | Upstream has no readMemory/disassemble request that would use them. |
+| Read and write memory and show registers | Standard DAP, on top of the fork-only memoryReference; the registers scope is only added for a client that asks (`registers: true` in `scopes`). |
 | Edit and Continue (opt-in support, applyDeltas, delta symbols, apply while running, remap frames, clear remap plans) | Large, and its `sharpdbg/applyDeltas` request is a custom protocol for OpenDevelop's hot reload. |
 | Bind a breakpoint to every generated method on a #line-mapped line | Serves XAML hot reload in OpenDevelop; builds on the EnC symbol overlay. |
 | Let the DAP client supply symbols and disable adapter decompilation | Custom `symbolsNeeded` event and `loadSymbols` request. |

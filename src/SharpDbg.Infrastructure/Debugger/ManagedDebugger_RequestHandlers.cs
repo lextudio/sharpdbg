@@ -637,7 +637,8 @@ public partial class ManagedDebugger
 	/// <summary>
 	/// Get scopes for a stack frame
 	/// </summary>
-	public List<ScopeInfo> GetScopes(int frameId)
+	/// <param name="registers">Whether to add the frame's registers, which most clients would only show in the way of its variables</param>
+	public List<ScopeInfo> GetScopes(int frameId, bool registers = false)
 	{
 		var result = new List<ScopeInfo>();
 
@@ -680,6 +681,17 @@ public partial class ManagedDebugger
 				VariablesReference = _variableManager.CreateReference(new VariablesReference(StoredReferenceKind.ReturnValues, null, threadId, frameStackDepth, null)),
 				Expensive = false,
 				IsReturnValue = true
+			});
+		}
+
+		if (registers)
+		{
+			result.Add(new ScopeInfo
+			{
+				Name = "Registers",
+				VariablesReference = _variableManager.CreateReference(new VariablesReference(StoredReferenceKind.Registers, null, threadId, frameStackDepth, null)),
+				Expensive = true,
+				IsRegisters = true
 			});
 		}
 		return result;
@@ -735,6 +747,10 @@ public partial class ManagedDebugger
 			else if (variablesReference.ReferenceKind is StoredReferenceKind.ReturnValues)
 			{
 				await AddReturnValues(result, variablesReference.ThreadId, variablesReference.FrameStackDepth);
+			}
+			else if (variablesReference.ReferenceKind is StoredReferenceKind.Registers)
+			{
+				AddRegisters(result, variablesReference.ThreadId, variablesReference.FrameStackDepth);
 			}
 			else if (variablesReference.ReferenceKind is StoredReferenceKind.EnumerableResults)
 			{
@@ -800,7 +816,8 @@ public partial class ManagedDebugger
 			Value = value,
 			Type = friendlyTypeName,
 			PresentationHint = variablePresentationHint,
-			VariablesReference = variablesReference
+			VariablesReference = variablesReference,
+			MemoryReference = GetMemoryReference(result.Value!)
 		};
 		if (variablesReference != 0) result.RelinquishResultHandleOwnership();
 		return variableInfo;

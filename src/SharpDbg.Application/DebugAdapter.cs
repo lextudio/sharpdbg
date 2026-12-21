@@ -136,6 +136,8 @@ public class DebugAdapter : IDapRequestHandler
 		SetThreadsFrozenArguments args => Respond(args, HandleSetThreadsFrozenAsync),
 		ScopesArguments args => Respond(args, HandleScopesAsync),
 		VariablesArguments args => Respond(args, HandleVariablesAsync),
+		ReadMemoryArguments args => Respond(args, HandleReadMemoryAsync),
+		WriteMemoryArguments args => Respond(args, HandleWriteMemoryAsync),
 		SetVariableArguments args => Respond(args, HandleSetVariableAsync),
 		LoadedSourcesArguments args => Respond(args, HandleLoadedSourcesAsync),
 		EvaluateArguments args => Respond(args, HandleEvaluateAsync),
@@ -528,9 +530,11 @@ public class DebugAdapter : IDapRequestHandler
 			SupportsGotoTargetsRequest = true,
 			SupportsRestartRequest = true,
 			SupportsLoadedSourcesRequest = true,
+			SupportsReadMemoryRequest = true,
+			SupportsWriteMemoryRequest = true,
 			// SharpDbg-specific: launch/attach decompileExternalCode, the symbolsNeeded event and the loadSymbols request; the
-			// createObjectId and deleteObjectId requests; the setThreadsFrozen request
-			AdditionalProperties = new JsonObject { ["supportsClientSymbols"] = true, ["supportsObjectIds"] = true, ["supportsFreezeThreads"] = true },
+			// createObjectId and deleteObjectId requests; the setThreadsFrozen request; scopes with registers: true
+			AdditionalProperties = new JsonObject { ["supportsClientSymbols"] = true, ["supportsObjectIds"] = true, ["supportsFreezeThreads"] = true, ["supportsRegisters"] = true },
 			ExceptionBreakpointFilters =
 			[
 				new ExceptionBreakpointsFilter { Filter = "all", Label = "All Exceptions", Default = false },
@@ -989,12 +993,12 @@ public class DebugAdapter : IDapRequestHandler
 	{
 		return RunLocked<ScopesResponse>("Failed to get scopes", () => new ScopesResponse
 		{
-			Scopes = _debugger.GetScopes(arguments.FrameId).Select(s => new Scope
+			Scopes = _debugger.GetScopes(arguments.FrameId, GetConfigValue<bool?>(arguments.AdditionalProperties, "registers") ?? false).Select(s => new Scope
 			{
 				Name = s.Name,
 				VariablesReference = s.VariablesReference,
 				Expensive = s.Expensive,
-				PresentationHint = s.IsReturnValue ? Scope.PresentationHintValue.ReturnValue : null
+				PresentationHint = s.IsReturnValue ? Scope.PresentationHintValue.ReturnValue : s.IsRegisters ? Scope.PresentationHintValue.Registers : null
 			}).ToList()
 		});
 	}
@@ -1017,6 +1021,24 @@ public class DebugAdapter : IDapRequestHandler
 					MemoryReference = v.MemoryReference
 				}).ToList()
 			};
+		});
+	}
+
+	private ValueTask<DapResult<ReadMemoryResponse>> HandleReadMemoryAsync(ReadMemoryArguments arguments)
+	{
+		return RunLocked<ReadMemoryResponse>("Failed to read memory", () =>
+		{
+			var (address, data) = _debugger.ReadMemory(arguments.MemoryReference, arguments.Offset ?? 0, arguments.Count);
+			var unreadable = arguments.Count - data.Length;
+			return new ReadMemoryResponse { Address = $"0x{address:X}", Data = Convert.ToBase64String(data), UnreadableBytes = unreadable is 0 ? null : unreadable };
+		});
+	}
+
+	private ValueTask<DapResult<WriteMemoryResponse>> HandleWriteMemoryAsync(WriteMemoryArguments arguments)
+	{
+		return RunLocked<WriteMemoryResponse>("Failed to write memory", () => new WriteMemoryResponse
+		{
+			BytesWritten = _debugger.WriteMemory(arguments.MemoryReference, arguments.Offset ?? 0, Convert.FromBase64String(arguments.Data), arguments.AllowPartial ?? false)
 		});
 	}
 
@@ -1055,7 +1077,8 @@ public class DebugAdapter : IDapRequestHandler
 				Result = variableInfo.Value,
 				Type = variableInfo.Type,
 				VariablesReference = variableInfo.VariablesReference,
-				PresentationHint = variableInfo.PresentationHint?.ToDto()
+				PresentationHint = variableInfo.PresentationHint?.ToDto(),
+				MemoryReference = variableInfo.MemoryReference
 			};
 		});
 	}

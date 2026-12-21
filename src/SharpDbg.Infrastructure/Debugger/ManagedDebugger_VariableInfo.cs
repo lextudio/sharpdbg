@@ -219,11 +219,13 @@ public partial class ManagedDebugger
 		}
 	}
 
+	/// <summary>Where the value is: for a reference the object it refers to, which can move when the debuggee runs</summary>
 	private static string? GetMemoryReference(ICorDebugValue value)
 	{
 		try
 		{
-			var address = (long)value.Address;
+			// Cast to a number, the address would be cut to 32 bits
+			var address = (value is ICorDebugReferenceValue reference ? reference.Value : value.Address).Value;
 			return address == 0 ? null : "0x" + address.ToString("X");
 		}
 		catch

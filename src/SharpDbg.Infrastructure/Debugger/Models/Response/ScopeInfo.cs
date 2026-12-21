@@ -6,4 +6,5 @@ public class ScopeInfo
 	public required int VariablesReference { get; set; }
 	public required bool Expensive { get; set; }
 	public bool IsReturnValue { get; set; }
+	public bool IsRegisters { get; set; }
 }

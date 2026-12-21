@@ -96,7 +96,7 @@ public partial class ManagedDebugger
 		var moduleName = Path.GetFileName(modulePath);
 		var baseAddress = corModule.BaseAddress;
 
-		_logger?.Invoke($"Module loaded: {modulePath} at 0x{(long)baseAddress:X}");
+		_logger?.Invoke($"Module loaded: {modulePath} at 0x{baseAddress.Value:X}");
 
 		ModuleMetadataReader? metadataReader = null;
 		try
@@ -202,7 +202,7 @@ public partial class ManagedDebugger
 			return;
 		}
 
-		_logger?.Invoke($"Module unloaded: {moduleInfo.ModulePath} from 0x{(long)baseAddress:X}");
+		_logger?.Invoke($"Module unloaded: {moduleInfo.ModulePath} from 0x{baseAddress.Value:X}");
 		moduleInfo.Dispose();
 		ModuleSet_Version++;
 

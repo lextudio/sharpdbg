@@ -13,6 +13,7 @@ public enum StoredReferenceKind
 	EnumerableResults,
 	ArrayRange,
 	ReturnValues, // What the calls of the last step returned
+	Registers, // The registers of a frame
 }
 
 public readonly record struct ThreadId
