@@ -35,6 +35,7 @@ public sealed class DebugProtocolHost : IDisposable
 		RecordEvents<ProcessEvent>();
 		RecordEvents<CapabilitiesEvent>();
 		RecordEvents<SharpDbg.Application.Protocol.SymbolsNeededEvent>();
+		RecordEvents<SharpDbg.Application.Protocol.SnapshotTakenEvent>();
 		RecordEvents<ProgressStartEvent>();
 		RecordEvents<ProgressUpdateEvent>();
 		RecordEvents<ProgressEndEvent>();

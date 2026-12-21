@@ -409,6 +409,10 @@ public partial class ManagedDebugger
 			case BreakpointAction.Log log:
 				await LogLogpointMessage(corThread, breakpoint, log.Message);
 				return false;
+			case BreakpointAction.Snapshot snapshot:
+				if (snapshot.Message is not null) await LogLogpointMessage(corThread, breakpoint, snapshot.Message);
+				await TakeSnapshot(corThread, breakpoint);
+				return false;
 			default:
 				throw new UnreachableException();
 		}

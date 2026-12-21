@@ -13,4 +13,7 @@ public closed record BreakpointAction
 
 	/// <summary>A logpoint: logs the message and continues. Expressions in braces are evaluated, e.g. "x is {x}"</summary>
 	public sealed record Log(string Message) : BreakpointAction;
+
+	/// <summary>Reports the call stack and the variables, writes the message if there is one, and continues</summary>
+	public sealed record Snapshot(string? Message) : BreakpointAction;
 }

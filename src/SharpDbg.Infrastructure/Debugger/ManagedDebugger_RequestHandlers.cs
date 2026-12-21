@@ -16,7 +16,7 @@ using SharpDbg.Infrastructure.Debugger.Stepping;
 
 namespace SharpDbg.Infrastructure.Debugger;
 
-public record SharpDbgBreakpointRequest(int Line, string? Condition = null, string? HitCondition = null, int? Column = null, string? LogMessage = null);
+public record SharpDbgBreakpointRequest(int Line, string? Condition = null, string? HitCondition = null, int? Column = null, string? LogMessage = null, bool Snapshot = false);
 public record SharpDbgFunctionBreakpointRequest(string Name, string? Condition = null, string? HitCondition = null);
 public record SharpDbgExceptionBreakpointRequest(SharpDbgExceptionBreakpointFilter Filter, string? Condition = null);
 public enum SharpDbgExceptionBreakpointFilter { All, UserUnhandled, Unhandled }
@@ -371,7 +371,7 @@ public partial class ManagedDebugger
 		var result = new List<SourceBreakpoint>();
 		foreach (var request in breakpoints)
 		{
-			var bp = _breakpointManager.CreateBreakpoint(filePath, request.Line, request.Column, request.Condition, request.HitCondition, request.LogMessage);
+			var bp = _breakpointManager.CreateBreakpoint(filePath, request.Line, request.Column, request.Condition, request.HitCondition, request.LogMessage, request.Snapshot);
 			if (ConditionContainsLambda(request.Condition))
 			{
 				bp.Binding = new BreakpointBinding.Rejected(LambdaConditionNotSupportedMessage);

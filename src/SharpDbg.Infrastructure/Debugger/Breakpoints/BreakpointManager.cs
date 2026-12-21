@@ -15,7 +15,7 @@ public class BreakpointManager
 	/// <summary>
 	/// Create a new breakpoint
 	/// </summary>
-	public SourceBreakpoint CreateBreakpoint(string filePath, int line, int? column = null, string? condition = null, string? hitCondition = null, string? logMessage = null)
+	public SourceBreakpoint CreateBreakpoint(string filePath, int line, int? column = null, string? condition = null, string? hitCondition = null, string? logMessage = null, bool snapshot = false)
 	{
 		lock (_lock)
 		{
@@ -27,7 +27,7 @@ public class BreakpointManager
 				RequestedColumn = column,
 				Condition = string.IsNullOrWhiteSpace(condition) ? null : condition,
 				HitCondition = HitCondition.Parse(hitCondition),
-				Action = string.IsNullOrEmpty(logMessage) ? BreakpointAction.Stop.Instance : new BreakpointAction.Log(logMessage)
+				Action = snapshot ? new BreakpointAction.Snapshot(string.IsNullOrEmpty(logMessage) ? null : logMessage) : string.IsNullOrEmpty(logMessage) ? BreakpointAction.Stop.Instance : new BreakpointAction.Log(logMessage)
 			};
 
 			_breakpoints[bp.Id] = bp;

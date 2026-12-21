@@ -67,6 +67,7 @@ public static class Program
 			ReturnValuesClass.Test();
 			ReturnValuesClass.TestAsync().GetAwaiter().GetResult();
 			ObjectIdsClass.Test();
+			SnapshotClass.Test();
 			Thread.Sleep(100);
 			//await Task.Delay(500);
 		}

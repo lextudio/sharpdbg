@@ -413,6 +413,19 @@ public class DebugAdapter : IDapRequestHandler
 				Mvid = mvid.ToString()
 			});
 		};
+		_debugger.OnSnapshotTaken += snapshot =>
+		{
+			if (!IsCurrentDebugger()) return;
+			Connection.SendEvent(new SnapshotTakenEvent
+			{
+				BreakpointId = snapshot.BreakpointId,
+				HitCount = snapshot.HitCount,
+				ThreadId = snapshot.ThreadId,
+				ThreadName = snapshot.ThreadName,
+				StackFrames = snapshot.Frames.Select(frame => new SnapshotFrame { Name = frame.Name, Path = frame.Source, Line = frame.Line > 0 ? ConvertDebuggerLineToClient(frame.Line) : 0 }).ToList(),
+				Variables = ToSnapshotVariables(snapshot.Variables)!
+			});
+		};
 		_debugger.OnModuleLoaded += module => { if (IsCurrentDebugger()) Connection.SendEvent(new ModuleEvent { Reason = ModuleEvent.ReasonValue.New, Module = ToDapModule(module) }); };
 		_debugger.OnModuleChanged += module => { if (IsCurrentDebugger()) Connection.SendEvent(new ModuleEvent { Reason = ModuleEvent.ReasonValue.Changed, Module = ToDapModule(module) }); };
 		_debugger.OnModuleUnloaded += module => { if (IsCurrentDebugger()) Connection.SendEvent(new ModuleEvent { Reason = ModuleEvent.ReasonValue.Removed, Module = ToDapModule(module) }); };
@@ -533,8 +546,9 @@ public class DebugAdapter : IDapRequestHandler
 			SupportsReadMemoryRequest = true,
 			SupportsWriteMemoryRequest = true,
 			// SharpDbg-specific: launch/attach decompileExternalCode, the symbolsNeeded event and the loadSymbols request; the
-			// createObjectId and deleteObjectId requests; the setThreadsFrozen request; scopes with registers: true
-			AdditionalProperties = new JsonObject { ["supportsClientSymbols"] = true, ["supportsObjectIds"] = true, ["supportsFreezeThreads"] = true, ["supportsRegisters"] = true },
+			// createObjectId and deleteObjectId requests; the setThreadsFrozen request; scopes with registers: true; a source
+			// breakpoint with snapshot: true and the snapshotTaken event
+			AdditionalProperties = new JsonObject { ["supportsClientSymbols"] = true, ["supportsObjectIds"] = true, ["supportsFreezeThreads"] = true, ["supportsRegisters"] = true, ["supportsSnapshots"] = true },
 			ExceptionBreakpointFilters =
 			[
 				new ExceptionBreakpointsFilter { Filter = "all", Label = "All Exceptions", Default = false },
@@ -728,6 +742,16 @@ public class DebugAdapter : IDapRequestHandler
 		});
 	}
 
+	private static List<SnapshotVariable>? ToSnapshotVariables(IReadOnlyList<SnapshotVariableInfo>? variables) =>
+		variables?.Select(variable => new SnapshotVariable
+		{
+			Name = variable.Variable.Name,
+			Value = variable.Variable.Value,
+			Type = variable.Variable.Type,
+			Variables = ToSnapshotVariables(variable.Members),
+			Incomplete = variable.IsIncomplete
+		}).ToList();
+
 	private ValueTask<DapResult<SetBreakpointsResponse>> HandleSetBreakpointsAsync(SetBreakpointsArguments arguments)
 	{
 		if (arguments.Source.Path is not { } sourcePath)
@@ -741,7 +765,8 @@ public class DebugAdapter : IDapRequestHandler
 				bp.Condition,
 				bp.HitCondition,
 				bp.Column is null ? null : ConvertClientColumnToDebugger(bp.Column.Value),
-				bp.LogMessage))
+				bp.LogMessage,
+				GetConfigValue<bool?>(bp.AdditionalProperties, "snapshot") ?? false))
 			.ToArray() ?? [];
 		_sourceBreakpoints[sourcePath] = breakpointRequests;
 

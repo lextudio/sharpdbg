@@ -127,7 +127,8 @@ public static class DebugAdapterProcessHelper
 				Column = s.Column,
 				Condition = s.Condition,
 				HitCondition = s.HitCondition,
-				LogMessage = s.LogMessage
+				LogMessage = s.LogMessage,
+				AdditionalProperties = s.Snapshot ? new System.Text.Json.Nodes.JsonObject { ["snapshot"] = true } : null
 			}).ToList()
 		};
 		return setBreakpointsRequest;
