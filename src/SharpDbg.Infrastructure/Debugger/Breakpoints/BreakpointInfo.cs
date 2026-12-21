@@ -47,6 +47,18 @@ public closed class BreakpointInfo
 
 	public HitCondition? HitCondition { get; init; }
 
+	/// <summary>The threads and processes it is for</summary>
+	public BreakpointFilter? Filter { get; init; }
+
+	/// <summary>The client's name for the breakpoint, which stays the same when it sends the breakpoint again</summary>
+	public string? Key { get; init; }
+
+	/// <summary>The <see cref="Key"/> of the breakpoint that has to be hit before this one is active</summary>
+	public string? WaitFor { get; init; }
+
+	/// <summary>How many snapshots it has taken</summary>
+	public int SnapshotCount { get; set; }
+
 	public BreakpointAction Action { get; init; } = BreakpointAction.Stop.Instance;
 
 	/// <summary>Current hit count for this breakpoint</summary>

@@ -5,7 +5,7 @@ using SharpDbg.Infrastructure.Debugger.Models.Response;
 
 namespace SharpDbg.Infrastructure.Debugger;
 
-public record SnapshotInfo(int BreakpointId, int HitCount, int ThreadId, string? ThreadName, IReadOnlyList<StackFrameInfo> Frames, IReadOnlyList<SnapshotVariableInfo> Variables);
+public record SnapshotInfo(int BreakpointId, int HitCount, int ThreadId, string? ThreadName, IReadOnlyList<StackFrameInfo> Frames, IReadOnlyList<SnapshotVariableInfo> Variables, IReadOnlyList<SnapshotVariableInfo> Expressions);
 
 /// <param name="Members">null when the value has none</param>
 /// <param name="IsIncomplete">Whether members were left out</param>
@@ -22,7 +22,7 @@ public partial class ManagedDebugger
 	/// <summary>A breakpoint with a snapshot was hit; the debuggee is about to continue</summary>
 	public event Action<SnapshotInfo>? OnSnapshotTaken;
 
-	private async Task TakeSnapshot(ICorDebugThread corThread, BreakpointInfo breakpoint)
+	private async Task TakeSnapshot(ICorDebugThread corThread, BreakpointInfo breakpoint, IReadOnlyList<string> expressions)
 	{
 		try
 		{
@@ -37,13 +37,30 @@ public partial class ManagedDebugger
 			{
 				foreach (var variable in await GetVariables(scope.VariablesReference)) variables.Add(await TakeVariable(variable, SnapshotDepth, watch));
 			}
-			OnSnapshotTaken?.Invoke(new SnapshotInfo(breakpoint.Id, breakpoint.HitCount, threadId, threadName, frames, variables));
+			var results = new List<SnapshotVariableInfo>();
+			foreach (var expression in frames.Count is 0 ? [] : expressions) results.Add(await TakeExpression(expression, frames[0].Id, watch));
+			OnSnapshotTaken?.Invoke(new SnapshotInfo(breakpoint.Id, breakpoint.HitCount, threadId, threadName, frames, variables, results));
 		}
 		catch (Exception ex)
 		{
 			_logger?.Invoke($"Failed to take a snapshot: {ex}");
 			OnImportantOutput?.Invoke($"Unable to take a snapshot: {ex.Message}\n");
 		}
+	}
+
+	private async Task<SnapshotVariableInfo> TakeExpression(string expression, int frameId, Stopwatch watch)
+	{
+		VariableInfo result;
+		try
+		{
+			result = await Evaluate(expression, frameId);
+		}
+		catch (Exception ex)
+		{
+			result = new VariableInfo { Name = null!, Value = ex.Message, Type = null, VariablesReference = 0 };
+		}
+		var named = new VariableInfo { Name = expression, Value = result.Value, Type = result.Type, VariablesReference = result.VariablesReference };
+		return await TakeVariable(named, SnapshotDepth, watch);
 	}
 
 	private async Task<SnapshotVariableInfo> TakeVariable(VariableInfo variable, int depth, Stopwatch watch)

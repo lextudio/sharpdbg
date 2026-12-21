@@ -432,7 +432,8 @@ public class DebugAdapter : IDapRequestHandler
 				ThreadId = snapshot.ThreadId,
 				ThreadName = snapshot.ThreadName,
 				StackFrames = snapshot.Frames.Select(frame => new SnapshotFrame { Name = frame.Name, Path = frame.Source, Line = frame.Line > 0 ? ConvertDebuggerLineToClient(frame.Line) : 0 }).ToList(),
-				Variables = ToSnapshotVariables(snapshot.Variables)!
+				Variables = ToSnapshotVariables(snapshot.Variables)!,
+				Expressions = ToSnapshotVariables(snapshot.Expressions)!
 			});
 		};
 		_debugger.OnModuleLoaded += module => { if (IsCurrentDebugger()) Connection.SendEvent(new ModuleEvent { Reason = ModuleEvent.ReasonValue.New, Module = ToDapModule(module) }); };
@@ -559,8 +560,9 @@ public class DebugAdapter : IDapRequestHandler
 			SupportsDisassembleRequest = true,
 			// SharpDbg-specific: launch/attach decompileExternalCode, the symbolsNeeded event and the loadSymbols request; the
 			// createObjectId and deleteObjectId requests; the setThreadsFrozen request; scopes with registers: true; a source
-			// breakpoint with snapshot: true and the snapshotTaken event
-			AdditionalProperties = new JsonObject { ["supportsClientSymbols"] = true, ["supportsObjectIds"] = true, ["supportsFreezeThreads"] = true, ["supportsRegisters"] = true, ["supportsSnapshots"] = true },
+			// breakpoint with snapshot: true (and snapshotLimit, snapshotExpressions) and the snapshotTaken event; a source breakpoint's
+			// filter, key and waitFor (the key of another), and an exception filter option's modules
+			AdditionalProperties = new JsonObject { ["supportsClientSymbols"] = true, ["supportsObjectIds"] = true, ["supportsFreezeThreads"] = true, ["supportsRegisters"] = true, ["supportsSnapshots"] = true, ["supportsBreakpointRules"] = true },
 			ExceptionBreakpointFilters =
 			[
 				new ExceptionBreakpointsFilter { Filter = "all", Label = "All Exceptions", Default = false },
@@ -791,7 +793,12 @@ public class DebugAdapter : IDapRequestHandler
 				bp.HitCondition,
 				bp.Column is null ? null : ConvertClientColumnToDebugger(bp.Column.Value),
 				bp.LogMessage,
-				GetConfigValue<bool?>(bp.AdditionalProperties, "snapshot") ?? false))
+				GetConfigValue<bool?>(bp.AdditionalProperties, "snapshot") ?? false,
+				GetConfigValue<string>(bp.AdditionalProperties, "filter"),
+				GetConfigValue<string>(bp.AdditionalProperties, "key"),
+				GetConfigValue<string>(bp.AdditionalProperties, "waitFor"),
+				GetConfigValue<int?>(bp.AdditionalProperties, "snapshotLimit"),
+				GetConfigValue<List<string>>(bp.AdditionalProperties, "snapshotExpressions")))
 			.ToArray() ?? [];
 		_sourceBreakpoints[sourcePath] = breakpointRequests;
 
@@ -864,7 +871,7 @@ public class DebugAdapter : IDapRequestHandler
 		foreach (var option in arguments.FilterOptions ?? [])
 		{
 			if (ParseExceptionFilter(option.FilterId) is not { } parsedFilter) return UnknownFilter(option.FilterId);
-			breakpointRequests.Add(new SharpDbgExceptionBreakpointRequest(parsedFilter, option.Condition));
+			breakpointRequests.Add(new SharpDbgExceptionBreakpointRequest(parsedFilter, option.Condition, GetConfigValue<string>(option.AdditionalProperties, "modules") is { } modules && string.IsNullOrWhiteSpace(modules) is false ? modules : null));
 		}
 		_logger?.Invoke($"Exception breakpoints: {string.Join(", ", breakpointRequests)}");
 		_exceptionBreakpoints = breakpointRequests;

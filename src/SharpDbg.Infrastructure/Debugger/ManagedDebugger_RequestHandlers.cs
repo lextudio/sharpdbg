@@ -16,12 +16,17 @@ using SharpDbg.Infrastructure.Debugger.Stepping;
 
 namespace SharpDbg.Infrastructure.Debugger;
 
-public record SharpDbgBreakpointRequest(int Line, string? Condition = null, string? HitCondition = null, int? Column = null, string? LogMessage = null, bool Snapshot = false);
+/// <param name="Filter">The threads and processes it is for, see <see cref="BreakpointFilter"/></param>
+/// <param name="Key">The client's name for the breakpoint: it keeps its hit count when it is set again, and others can wait for it</param>
+/// <param name="WaitFor">The key of the breakpoint that has to be hit first</param>
+public record SharpDbgBreakpointRequest(int Line, string? Condition = null, string? HitCondition = null, int? Column = null, string? LogMessage = null, bool Snapshot = false,
+	string? Filter = null, string? Key = null, string? WaitFor = null, int? SnapshotLimit = null, IReadOnlyList<string>? SnapshotExpressions = null);
 public record SharpDbgFunctionBreakpointRequest(string Name, string? Condition = null, string? HitCondition = null);
 
 /// <summary>A breakpoint on the machine instruction at an address</summary>
 public record SharpDbgInstructionBreakpointRequest(string InstructionReference, long Offset = 0, string? Condition = null, string? HitCondition = null);
-public record SharpDbgExceptionBreakpointRequest(SharpDbgExceptionBreakpointFilter Filter, string? Condition = null);
+/// <param name="Modules">The modules the exception has to be thrown in, in the syntax of the condition; null for any</param>
+public record SharpDbgExceptionBreakpointRequest(SharpDbgExceptionBreakpointFilter Filter, string? Condition = null, string? Modules = null);
 public enum SharpDbgExceptionBreakpointFilter { All, UserUnhandled, Unhandled }
 
 public partial class ManagedDebugger
@@ -367,7 +372,8 @@ public partial class ManagedDebugger
 		_logger?.Invoke($"SetBreakpoints: {filePath}, breakpoints: {string.Join(",", breakpoints.Select(b => $"L{b.Line} {(b.Column is not null ? $"C{b.Column}" : null)} {(b.Condition is not null ? $"[{b.Condition}]" : null)}"))}");
 
 		// Clear and deactivate existing breakpoints for this file
-		var existingCorBreakpoints = _breakpointManager.GetBreakpointsForFile(filePath).SelectMany(bp => bp.CorBreakpoints).Distinct().ToList();
+		var previous = _breakpointManager.GetBreakpointsForFile(filePath);
+		var existingCorBreakpoints = previous.SelectMany(bp => bp.CorBreakpoints).Distinct().ToList();
 		_breakpointManager.ClearBreakpointsForFile(filePath);
 		foreach (var corBreakpoint in existingCorBreakpoints)
 		{
@@ -378,10 +384,21 @@ public partial class ManagedDebugger
 		var result = new List<SourceBreakpoint>();
 		foreach (var request in breakpoints)
 		{
-			var bp = _breakpointManager.CreateBreakpoint(filePath, request.Line, request.Column, request.Condition, request.HitCondition, request.LogMessage, request.Snapshot);
-			if (ConditionContainsLambda(request.Condition))
+			BreakpointFilter? filter = null;
+			var problem = ConditionContainsLambda(request.Condition) ? LambdaConditionNotSupportedMessage : null;
+			try
 			{
-				bp.Binding = new BreakpointBinding.Rejected(LambdaConditionNotSupportedMessage);
+				filter = BreakpointFilter.Parse(request.Filter);
+			}
+			catch (FormatException ex)
+			{
+				problem ??= ex.Message;
+			}
+			var bp = _breakpointManager.CreateBreakpoint(filePath, request, filter);
+			KeepCounts(previous, bp);
+			if (problem is not null)
+			{
+				bp.Binding = new BreakpointBinding.Rejected(problem);
 				result.Add(bp);
 				continue;
 			}

@@ -32,6 +32,10 @@ public sealed record SnapshotTakenEvent : IDapEvent, IDapNamedMessage
 	/// <summary>The locals and arguments of the first frame.</summary>
 	[JsonPropertyName("variables")]
 	public IReadOnlyList<SnapshotVariable> Variables { get; init; } = [];
+
+	/// <summary>The results of the breakpoint's <c>snapshotExpressions</c>, each named by its expression.</summary>
+	[JsonPropertyName("expressions")]
+	public IReadOnlyList<SnapshotVariable> Expressions { get; init; } = [];
 }
 
 public sealed record SnapshotFrame

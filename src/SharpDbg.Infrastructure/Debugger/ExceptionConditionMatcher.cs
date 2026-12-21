@@ -24,6 +24,11 @@ public static class ExceptionConditionMatcher
 		return anyBreakpoint && included;
 	}
 
+	/// <summary>True when an exception thrown in <paramref name="moduleName"/> is one of <paramref name="modules"/>: names with
+	/// wildcards such as <c>MyApp.*</c>, or <c>!System.*</c> to leave modules out. An unknown module is in none.</summary>
+	public static bool MatchesModule(string modules, string? moduleName)
+		=> Matches([modules.ToLowerInvariant()], moduleName?.ToLowerInvariant() ?? "");
+
 	/// <summary>True when one of the conditions excludes <paramref name="exceptionType"/> with a <c>!</c> token.</summary>
 	public static bool Excludes(IEnumerable<string?> conditions, string exceptionType)
 		=> conditions.Any(condition => Parse(condition).Negatives.Any(pattern => IsMatch(pattern, exceptionType)));

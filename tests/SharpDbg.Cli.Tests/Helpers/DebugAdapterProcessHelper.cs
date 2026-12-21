@@ -128,7 +128,11 @@ public static class DebugAdapterProcessHelper
 				Condition = s.Condition,
 				HitCondition = s.HitCondition,
 				LogMessage = s.LogMessage,
-				AdditionalProperties = s.Snapshot ? new System.Text.Json.Nodes.JsonObject { ["snapshot"] = true } : null
+				AdditionalProperties = new System.Text.Json.Nodes.JsonObject
+				{
+					["snapshot"] = s.Snapshot, ["filter"] = s.Filter, ["key"] = s.Key, ["waitFor"] = s.WaitFor, ["snapshotLimit"] = s.SnapshotLimit,
+					["snapshotExpressions"] = s.SnapshotExpressions is null ? null : new System.Text.Json.Nodes.JsonArray([.. s.SnapshotExpressions.Select(expression => (System.Text.Json.Nodes.JsonNode)expression)])
+				}
 			}).ToList()
 		};
 		return setBreakpointsRequest;

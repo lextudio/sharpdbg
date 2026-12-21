@@ -32,6 +32,7 @@ upstream's code or interests change.
 | Read and write memory and show registers | Standard DAP, on top of the fork-only memoryReference; the registers scope is only added for a client that asks (`registers: true` in `scopes`). |
 | Expressions of Visual Basic modules in Visual Basic, and its generated names | OpenDevelop debugs Visual Basic. Roslyn's evaluator has no package, so its source is in `src/Microsoft.CodeAnalysis.VisualBasic.ExpressionCompiler` (see its README before updating Roslyn); only SharpDbg.Application has it, not the Android agent. |
 | Snapshots: a breakpoint with `snapshot: true` sends the stack and variables in a `snapshotTaken` event and continues | OpenDevelop's Snapshots window; an extension upstream has not been asked about. |
+| A source breakpoint's `filter` (threads, processes), `key`, `waitFor` (another's key), `snapshotLimit` and `snapshotExpressions`, and `modules` on an exception filter option | OpenDevelop's breakpoint editor and exception settings; an extension upstream has not been asked about. |
 | Edit and Continue (opt-in support, applyDeltas, delta symbols, apply while running, remap frames, clear remap plans) | Large, and its `sharpdbg/applyDeltas` request is a custom protocol for OpenDevelop's hot reload. |
 | Bind a breakpoint to every generated method on a #line-mapped line | Serves XAML hot reload in OpenDevelop; builds on the EnC symbol overlay. |
 | Let the DAP client supply symbols and disable adapter decompilation | Custom `symbolsNeeded` event and `loadSymbols` request. |

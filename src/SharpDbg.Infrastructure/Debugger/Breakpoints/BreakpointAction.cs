@@ -15,5 +15,7 @@ public closed record BreakpointAction
 	public sealed record Log(string Message) : BreakpointAction;
 
 	/// <summary>Reports the call stack and the variables, writes the message if there is one, and continues</summary>
-	public sealed record Snapshot(string? Message) : BreakpointAction;
+	/// <param name="Limit">How many to take in a session; null for no limit</param>
+	/// <param name="Expressions">Evaluated in the first frame for the snapshot</param>
+	public sealed record Snapshot(string? Message, int? Limit = null, IReadOnlyList<string>? Expressions = null) : BreakpointAction;
 }

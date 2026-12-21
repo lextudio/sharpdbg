@@ -15,7 +15,8 @@ public class BreakpointManager
 	/// <summary>
 	/// Create a new breakpoint
 	/// </summary>
-	public SourceBreakpoint CreateBreakpoint(string filePath, int line, int? column = null, string? condition = null, string? hitCondition = null, string? logMessage = null, bool snapshot = false)
+	/// <param name="filter">The request's filter, parsed; null when it has none or it is invalid</param>
+	public SourceBreakpoint CreateBreakpoint(string filePath, SharpDbgBreakpointRequest request, BreakpointFilter? filter = null)
 	{
 		lock (_lock)
 		{
@@ -23,11 +24,15 @@ public class BreakpointManager
 			{
 				Id = _nextBreakpointId++,
 				FilePath = filePath,
-				RequestedLine = line,
-				RequestedColumn = column,
-				Condition = string.IsNullOrWhiteSpace(condition) ? null : condition,
-				HitCondition = HitCondition.Parse(hitCondition),
-				Action = snapshot ? new BreakpointAction.Snapshot(string.IsNullOrEmpty(logMessage) ? null : logMessage) : string.IsNullOrEmpty(logMessage) ? BreakpointAction.Stop.Instance : new BreakpointAction.Log(logMessage)
+				RequestedLine = request.Line,
+				RequestedColumn = request.Column,
+				Condition = string.IsNullOrWhiteSpace(request.Condition) ? null : request.Condition,
+				HitCondition = HitCondition.Parse(request.HitCondition),
+				Filter = filter,
+				Key = request.Key,
+				WaitFor = request.WaitFor,
+				Action = request.Snapshot ? new BreakpointAction.Snapshot(string.IsNullOrEmpty(request.LogMessage) ? null : request.LogMessage, request.SnapshotLimit, request.SnapshotExpressions)
+					: string.IsNullOrEmpty(request.LogMessage) ? BreakpointAction.Stop.Instance : new BreakpointAction.Log(request.LogMessage)
 			};
 
 			_breakpoints[bp.Id] = bp;

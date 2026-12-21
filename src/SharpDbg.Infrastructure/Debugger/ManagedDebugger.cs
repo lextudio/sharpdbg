@@ -962,10 +962,10 @@ public partial class ManagedDebugger
 	/// <param name="AlwaysStopReported">
 	/// True once an "all exceptions" stop has been reported, so the first-chance and user-first-chance callbacks don't both stop.
 	/// </param>
-	private readonly record struct ExceptionPropagationState(bool HasReachedUserCode, bool AlwaysStopReported)
+	private readonly record struct ExceptionPropagationState(bool HasReachedUserCode, bool AlwaysStopReported, string? ThrowingModule)
 	{
 		/// <summary>The state to assume when a callback arrives for a thread with no exception in flight</summary>
-		public static readonly ExceptionPropagationState NotStarted = new(HasReachedUserCode: false, AlwaysStopReported: false);
+		public static readonly ExceptionPropagationState NotStarted = new(HasReachedUserCode: false, AlwaysStopReported: false, ThrowingModule: null);
 	}
 }
 

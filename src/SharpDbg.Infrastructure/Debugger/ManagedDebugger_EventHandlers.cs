@@ -398,6 +398,8 @@ public partial class ManagedDebugger
 	/// <returns>Whether the breakpoint stops</returns>
 	private async Task<bool> ProcessBreakpointHit(ICorDebugThread corThread, BreakpointInfo breakpoint)
 	{
+		if (IsActiveFor(corThread, breakpoint) is false) return false;
+
 		// The condition is checked first - only hits where the condition holds count towards the hit condition.
 		// A condition that cannot be evaluated is reported, counts as a hit, and always stops (or logs, for a logpoint), whatever the
 		// hit condition
@@ -425,6 +427,8 @@ public partial class ManagedDebugger
 			return false;
 		}
 
+		if (breakpoint.Key is not null) _hitBreakpointKeys.Add(breakpoint.Key);
+
 		switch (breakpoint.Action)
 		{
 			case BreakpointAction.Stop:
@@ -434,7 +438,9 @@ public partial class ManagedDebugger
 				return false;
 			case BreakpointAction.Snapshot snapshot:
 				if (snapshot.Message is not null) await LogLogpointMessage(corThread, breakpoint, snapshot.Message);
-				await TakeSnapshot(corThread, breakpoint);
+				if (snapshot.Limit is { } limit && breakpoint.SnapshotCount >= limit) return false;
+				breakpoint.SnapshotCount++;
+				await TakeSnapshot(corThread, breakpoint, snapshot.Expressions ?? []);
 				return false;
 			default:
 				throw new UnreachableException();
@@ -618,16 +624,17 @@ public partial class ManagedDebugger
 		{
 			case CorDebugExceptionCallbackType.DEBUG_EXCEPTION_FIRST_CHANCE:
 			{
-				shouldStop = MatchesExceptionBreakpoint(SharpDbgExceptionBreakpointFilter.All, exceptionType);
-				_exceptionStates[threadId] = new ExceptionPropagationState(HasReachedUserCode: IsUserCodeFrame(exceptionEventArgs.Frame), AlwaysStopReported: shouldStop);
+				var throwingModule = GetThrowingModule(corThread);
+				shouldStop = MatchesExceptionBreakpoint(SharpDbgExceptionBreakpointFilter.All, exceptionType, throwingModule);
+				_exceptionStates[threadId] = new ExceptionPropagationState(HasReachedUserCode: IsUserCodeFrame(exceptionEventArgs.Frame), AlwaysStopReported: shouldStop, throwingModule);
 				breakMode = SharpDbgExceptionBreakMode.Always;
 				break;
 			}
 			case CorDebugExceptionCallbackType.DEBUG_EXCEPTION_USER_FIRST_CHANCE:
 			{
-				var alreadyReported = _exceptionStates.GetValueOrDefault(threadId, ExceptionPropagationState.NotStarted).AlwaysStopReported;
-				shouldStop = alreadyReported is false && MatchesExceptionBreakpoint(SharpDbgExceptionBreakpointFilter.All, exceptionType);
-				_exceptionStates[threadId] = new ExceptionPropagationState(HasReachedUserCode: true, AlwaysStopReported: alreadyReported || shouldStop);
+				var thrown = _exceptionStates.TryGetValue(threadId, out var known) ? known : ExceptionPropagationState.NotStarted with { ThrowingModule = GetThrowingModule(corThread) };
+				shouldStop = thrown.AlwaysStopReported is false && MatchesExceptionBreakpoint(SharpDbgExceptionBreakpointFilter.All, exceptionType, thrown.ThrowingModule);
+				_exceptionStates[threadId] = thrown with { HasReachedUserCode = true, AlwaysStopReported = thrown.AlwaysStopReported || shouldStop };
 				breakMode = SharpDbgExceptionBreakMode.Always;
 				break;
 			}
@@ -641,7 +648,7 @@ public partial class ManagedDebugger
 				}
 				var handlerIsUserCode = IsUserCodeFrame(exceptionEventArgs.Frame);
 				var state = _exceptionStates.Remove(threadId, out var removed) ? removed : ExceptionPropagationState.NotStarted;
-				shouldStop = _justMyCode && handlerIsUserCode is false && state.HasReachedUserCode && MatchesExceptionBreakpoint(SharpDbgExceptionBreakpointFilter.UserUnhandled, exceptionType);
+				shouldStop = _justMyCode && handlerIsUserCode is false && state.HasReachedUserCode && MatchesExceptionBreakpoint(SharpDbgExceptionBreakpointFilter.UserUnhandled, exceptionType, state.ThrowingModule);
 				breakMode = SharpDbgExceptionBreakMode.UserUnhandled;
 				break;
 			}
@@ -682,13 +689,16 @@ public partial class ManagedDebugger
 		}
 	}
 
-	private bool MatchesExceptionBreakpoint(SharpDbgExceptionBreakpointFilter filter, string exceptionType)
-		=> ExceptionConditionMatcher.Matches(ConditionsOf(filter), exceptionType);
+	/// <summary>A breakpoint for some modules decides for itself; the others of a filter share their exclusions.</summary>
+	private bool MatchesExceptionBreakpoint(SharpDbgExceptionBreakpointFilter filter, string exceptionType, string? throwingModule)
+		=> ExceptionConditionMatcher.Matches(ConditionsOf(filter), exceptionType)
+			|| _exceptionBreakpoints.Any(breakpoint => breakpoint.Filter == filter && breakpoint.Modules is not null
+				&& ExceptionConditionMatcher.Matches([breakpoint.Condition], exceptionType) && ExceptionConditionMatcher.MatchesModule(breakpoint.Modules, throwingModule));
 
 	/// <summary>An unhandled exception stops by default; the 'unhandled' filter can only exclude types with '!' conditions.</summary>
 	private bool ExcludedByUnhandledFilter(string exceptionType)
 		=> ExceptionConditionMatcher.Excludes(ConditionsOf(SharpDbgExceptionBreakpointFilter.Unhandled), exceptionType);
 
 	private IEnumerable<string?> ConditionsOf(SharpDbgExceptionBreakpointFilter filter)
-		=> _exceptionBreakpoints.Where(breakpoint => breakpoint.Filter == filter).Select(breakpoint => breakpoint.Condition);
+		=> _exceptionBreakpoints.Where(breakpoint => breakpoint.Filter == filter && breakpoint.Modules is null).Select(breakpoint => breakpoint.Condition);
 }
