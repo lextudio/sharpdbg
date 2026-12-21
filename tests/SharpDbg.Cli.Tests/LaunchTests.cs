@@ -28,6 +28,26 @@ public class LaunchTests(ITestOutputHelper testOutputHelper)
 		topFrame.Source?.Path.Should().EndWith("Program.cs");
 	}
 
+	// A client that starts the program suspended and attaches to it (OpenDevelop does) can stop at its entry too
+	[Fact]
+	public async Task StopAtEntry_OnAnAttachToASuspendedProcess_StopsInMain()
+	{
+		var (host, adapter, debuggee) = TestHelper.GetRunningDebugProtocolHost(testOutputHelper, startSuspended: true);
+		using var _ = adapter;
+		using var __ = new ProcessKiller(debuggee);
+		using var ___ = host;
+		var attach = DebugAdapterProcessHelper.GetAttachRequest(debuggee.Id);
+		attach.AdditionalProperties["stopAtEntry"] = true;
+		host.WithInitializeRequest().SendRequestSync(attach);
+		await host.WaitForInitializedEvent();
+		host.WithConfigurationDoneRequest().WithOptionalResumeRuntime(debuggee.Id, true);
+
+		var stoppedEvent = await host.WaitForStoppedEvent();
+		stoppedEvent.Reason.Should().Be(StoppedEvent.ReasonValue.Entry);
+		var topFrame = host.GetTopStackFrame(stoppedEvent.ThreadId!.Value);
+		topFrame.Name.Should().Contain("Main");
+	}
+
 	[Fact]
 	public async Task StopAtEntry_TopLevelStatementsEntrypointStopsInMainWithEntryReason()
 	{

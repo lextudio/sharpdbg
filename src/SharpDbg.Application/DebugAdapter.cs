@@ -701,7 +701,9 @@ public class DebugAdapter : IDapRequestHandler
 			_lastAttachProcessId = remoteAttachInfo is null ? processId.Value : null;
 			_lastAttachDebuggerLibraryDirectory = remoteAttachInfo is null ? debuggerLibraryDirectory : null;
 			_lastRemoteAttachInfo = remoteAttachInfo;
-			if (remoteAttachInfo is null) _debugger.Attach(processId.Value, justMyCode, debuggerLibraryDirectory, continueStoppedProcess, resumeThreadId);
+			// A process the client started suspended (DOTNET_DefaultDiagnosticPortSuspend) has not loaded its program yet: it can stop at its entry
+			var stopAtEntry = GetConfigValue<bool?>(config, "stopAtEntry") ?? false;
+			if (remoteAttachInfo is null) _debugger.Attach(processId.Value, justMyCode, debuggerLibraryDirectory, continueStoppedProcess, resumeThreadId, stopAtEntry);
 			else _debugger.AttachRemote(remoteAttachInfo, justMyCode);
 			return new AttachResponse();
 		});

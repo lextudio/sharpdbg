@@ -202,9 +202,10 @@ public partial class ManagedDebugger
 	}
 
 	/// <summary>
-	/// Store process ID for later attach (actual attach happens in ConfigurationDone)
+	/// Store process ID for later attach (actual attach happens in ConfigurationDone). <paramref name="stopAtEntry"/> stops at the
+	/// program's entry point, for a process the client started suspended before its runtime loaded the program.
 	/// </summary>
-	public void Attach(int processId, bool justMyCode, string? debuggerLibraryDirectory = null, bool continueStoppedProcess = false, int? resumeThreadId = null)
+	public void Attach(int processId, bool justMyCode, string? debuggerLibraryDirectory = null, bool continueStoppedProcess = false, int? resumeThreadId = null, bool stopAtEntry = false)
 	{
 		EnsureSessionNotStarted();
 		_debuggerLibraryDirectory = debuggerLibraryDirectory;
@@ -212,7 +213,7 @@ public partial class ManagedDebugger
 		_resumeThreadId = resumeThreadId;
 		_logger?.Invoke($"Storing attach target: {processId}");
 		_justMyCode = justMyCode;
-		_entryBreakpoint = EntryBreakpointState.NotRequested.Instance;
+		_entryBreakpoint = stopAtEntry ? EntryBreakpointState.Armed.Instance : EntryBreakpointState.NotRequested.Instance;
 		_attachedProcessId = processId;
 		_session = new SessionState.AttachRequested(processId);
 	}
