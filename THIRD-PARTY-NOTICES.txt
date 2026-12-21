@@ -109,5 +109,5 @@ https://github.com/lextudio/clrmd
 Microsoft.Diagnostics.Runtime of https://github.com/microsoft/clrmd, with changes by LeXtudio, used to read dumps. Copyright (c) Microsoft Corporation. Distributed under the MIT License (see its text above).
 
 It brings these libraries, all Copyright (c) Microsoft Corporation and distributed under the MIT License: Azure SDK for .NET
-(Azure.Core, Azure.Identity, System.ClientModel), Microsoft Authentication Library (Microsoft.Identity.Client and its Msal
+(Azure.Core, Azure.Identity, System.ClientModel, System.Memory.Data), Microsoft Authentication Library (Microsoft.Identity.Client and its Msal
 extensions), Microsoft.IdentityModel.Abstractions and Microsoft.Security.AntiSSRF.

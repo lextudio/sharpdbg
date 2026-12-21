@@ -10,7 +10,7 @@
   <ItemGroup>
     <!-- Not in SharpDbg.Infrastructure: the Android agent has that one compiled ahead of time and neither disassembles nor opens dumps -->
     <PackageReference Include="Gee.External.Capstone" Version="2.3.0" />
-    <!-- 4.x needs Azure.Identity -->
+    <!-- The lextudio fork of ClrMD: upstream 4.2 cannot open some macOS dumps (its issue 1533) -->
     <PackageReference Include="LeXtudio.Diagnostics.Runtime" Version="4.2.0-lextudio.50858897247.1" />
   </ItemGroup>
 
