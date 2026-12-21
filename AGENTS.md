@@ -26,6 +26,7 @@ upstream's code or interests change.
 | Follow up dncdbg 1.4: exception conditions, unhandled filter, logpoint tokens | Upstream's exception conditions are deterministic and follow Visual Studio (`!` negates the whole condition); per-type `!` and wildcards are a semantic extension, not a fix. |
 | Honour expressionEvaluationOptions allowToString and showRawValues | vsdbg launch options, not DAP. |
 | Report memoryReference and instructionPointerReference | Upstream has no readMemory/disassemble request that would use them. |
+| `disassemble`: the machine code of a method on the stack with its source lines, through Capstone; `methodToken` and `ilOffset` of a frame | OpenDevelop's Disassembly window. In SharpDbg.Application, so the Android agent does not carry Capstone. |
 | Read and write memory and show registers | Standard DAP, on top of the fork-only memoryReference; the registers scope is only added for a client that asks (`registers: true` in `scopes`). |
 | Snapshots: a breakpoint with `snapshot: true` sends the stack and variables in a `snapshotTaken` event and continues | OpenDevelop's Snapshots window; an extension upstream has not been asked about. |
 | Edit and Continue (opt-in support, applyDeltas, delta symbols, apply while running, remap frames, clear remap plans) | Large, and its `sharpdbg/applyDeltas` request is a custom protocol for OpenDevelop's hot reload. |

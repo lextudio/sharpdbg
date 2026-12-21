@@ -7,6 +7,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Not in SharpDbg.Infrastructure: the Android agent has that one compiled ahead of time and does not disassemble -->
+    <PackageReference Include="Gee.External.Capstone" Version="2.3.0" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\SharpDbg.Infrastructure\SharpDbg.Infrastructure.csproj" />
     <ProjectReference Include="..\SharpDbg.DapProtocol\SharpDbg.DapProtocol.csproj" />
   </ItemGroup>

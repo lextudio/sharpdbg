@@ -138,6 +138,7 @@ public class DebugAdapter : IDapRequestHandler
 		VariablesArguments args => Respond(args, HandleVariablesAsync),
 		ReadMemoryArguments args => Respond(args, HandleReadMemoryAsync),
 		WriteMemoryArguments args => Respond(args, HandleWriteMemoryAsync),
+		DisassembleArguments args => Respond(args, HandleDisassembleAsync),
 		SetVariableArguments args => Respond(args, HandleSetVariableAsync),
 		LoadedSourcesArguments args => Respond(args, HandleLoadedSourcesAsync),
 		EvaluateArguments args => Respond(args, HandleEvaluateAsync),
@@ -545,6 +546,7 @@ public class DebugAdapter : IDapRequestHandler
 			SupportsLoadedSourcesRequest = true,
 			SupportsReadMemoryRequest = true,
 			SupportsWriteMemoryRequest = true,
+			SupportsDisassembleRequest = true,
 			// SharpDbg-specific: launch/attach decompileExternalCode, the symbolsNeeded event and the loadSymbols request; the
 			// createObjectId and deleteObjectId requests; the setThreadsFrozen request; scopes with registers: true; a source
 			// breakpoint with snapshot: true and the snapshotTaken event
@@ -1006,10 +1008,13 @@ public class DebugAdapter : IDapRequestHandler
 			Column = frame.Column > 0 ? ConvertDebuggerColumnToClient(frame.Column) : 0,
 			EndColumn = frame.EndColumn is int endColumn ? ConvertDebuggerColumnToClient(endColumn) : null,
 			Source = frame.Source is not null ? new Source { Path = frame.Source, Name = Path.GetFileName(frame.Source), SourceReference = frame.SourceReference, Checksums = ComputeSourceChecksums(frame.Source) } : null,
-			InstructionPointerReference = frame.InstructionPointerReference,
+			InstructionPointerReference = frame.InstructionAddress is { } address ? $"0x{address:X}" : null,
 			PresentationHint = frame.IsUserCode ? null : (DapStackFrame.PresentationHintValue?)DapStackFrame.PresentationHintValue.Subtle
 		};
 		protocolFrame.IsResolved = frame.IsResolved;
+		// SharpDbg-specific: where the frame is in the IL
+		if (frame.MethodToken is not 0) (protocolFrame.AdditionalProperties ??= [])["methodToken"] = frame.MethodToken;
+		if (frame.IlOffset >= 0) (protocolFrame.AdditionalProperties ??= [])["ilOffset"] = frame.IlOffset;
 		protocolFrame.DecompiledSourceInfo = frame.DecompiledSourceInfo;
 		return protocolFrame;
 	}
@@ -1064,6 +1069,14 @@ public class DebugAdapter : IDapRequestHandler
 		return RunLocked<WriteMemoryResponse>("Failed to write memory", () => new WriteMemoryResponse
 		{
 			BytesWritten = _debugger.WriteMemory(arguments.MemoryReference, arguments.Offset ?? 0, Convert.FromBase64String(arguments.Data), arguments.AllowPartial ?? false)
+		});
+	}
+
+	private ValueTask<DapResult<DisassembleResponse>> HandleDisassembleAsync(DisassembleArguments arguments)
+	{
+		return RunLocked<DisassembleResponse>("Failed to disassemble", () => new DisassembleResponse
+		{
+			Instructions = Disassembler.Disassemble(_debugger, arguments.MemoryReference, arguments.Offset ?? 0, arguments.InstructionOffset ?? 0, arguments.InstructionCount, ConvertDebuggerLineToClient, ConvertDebuggerColumnToClient)
 		});
 	}
 

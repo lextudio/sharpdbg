@@ -9,7 +9,12 @@ public class StackFrameInfo
 	public required int Column { get; set; }
 	public required int? EndColumn { get; set; }
 	public required string? Source { get; set; }
-	/// <summary>The IL offset a disassembler can use, for the DAP stack frame's instructionPointerReference.</summary>
+	/// <summary>The address of the machine instruction the frame is at, for the DAP stack frame's instructionPointerReference.</summary>
+	public ulong? InstructionAddress { get; set; }
+	/// <summary>The method and the IL offset in it, 0 and -1 without IL.</summary>
+	public int MethodToken { get; set; }
+	public int IlOffset { get; set; } = -1;
+	/// <summary>The method and the IL offset as text, which the Android agent sends as the instructionPointerReference.</summary>
 	public string? InstructionPointerReference { get; set; }
 	/// <summary>The sourceReference the source request must use for an embedded source, or 0.</summary>
 	public int SourceReference { get; set; }
