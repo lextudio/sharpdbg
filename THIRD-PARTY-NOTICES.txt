@@ -91,3 +91,10 @@ POSSIBILITY OF SUCH DAMAGE.
 Capstone is derived from the LLVM project, which is distributed under the University of Illinois/NCSA
 Open Source License: Copyright (c) 2003-2013 University of Illinois at Urbana-Champaign. All rights
 reserved. Developed by the LLVM Team, University of Illinois at Urbana-Champaign, http://llvm.org.
+
+================================================================================
+ClrMD
+https://github.com/microsoft/clrmd
+================================================================================
+
+Microsoft.Diagnostics.Runtime, used to read dumps. Copyright (c) Microsoft Corporation. Distributed under the MIT License (see its text above).

@@ -30,18 +30,18 @@ public partial class ManagedDebugger
 	}
 
 	/// Roots a reference in a strong handle that the caller owns, so it outlives later func evals. Other values are returned as they are
-	private static ICorDebugValue InStrongHandleIfReference(ICorDebugValue value)
+	private ICorDebugValue InStrongHandleIfReference(ICorDebugValue value)
 	{
-		return value is ICorDebugReferenceValue { IsNull: false, Type: not CorElementType.BYREF } reference && reference.Dereference() is ICorDebugHeapValue2 heapValue
+		return IsDump is false && value is ICorDebugReferenceValue { IsNull: false, Type: not CorElementType.BYREF } reference && reference.Dereference() is ICorDebugHeapValue2 heapValue
 			? heapValue.CreateHandle(CorDebugHandleType.HANDLE_STRONG)
 			: value;
 	}
 
 	/// <see cref="InStrongHandleIfReference"/>, except a string, which is formatted without running code in the debuggee, so is not neutered while it is
 	/// formatted, and has no children to keep it for. A handle costs two round trips to the debuggee
-	private static ICorDebugValue InStrongHandleUnlessString(ICorDebugValue value)
+	private ICorDebugValue InStrongHandleUnlessString(ICorDebugValue value)
 	{
-		if (value is not ICorDebugReferenceValue { IsNull: false } reference) return value;
+		if (IsDump || value is not ICorDebugReferenceValue { IsNull: false } reference) return value;
 		return reference.Type switch
 		{
 			CorElementType.STRING or CorElementType.BYREF => value,

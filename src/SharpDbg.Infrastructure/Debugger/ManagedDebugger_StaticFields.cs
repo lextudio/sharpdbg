@@ -17,6 +17,7 @@ public partial class ManagedDebugger
 
 	private async ValueTask EnsureClassConstructorHasRun(ICorDebugType type, ThreadId threadId, FrameStackDepth stackDepth)
 	{
+		if (IsDump) return;
 		var hasTypeId = type.TryGetTypeID(out var typeId) is Cor.S_OK; // GetTypeID can/will throw for generic static types
 		if (hasTypeId && _initializedStaticTypes.Contains(typeId)) return;
 

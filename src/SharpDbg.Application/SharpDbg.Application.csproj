@@ -4,11 +4,18 @@
     <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Not in SharpDbg.Infrastructure: the Android agent has that one compiled ahead of time and does not disassemble -->
+    <!-- Not in SharpDbg.Infrastructure: the Android agent has that one compiled ahead of time and neither disassembles nor opens dumps -->
     <PackageReference Include="Gee.External.Capstone" Version="2.3.0" />
+    <!-- 4.x needs Azure.Identity -->
+    <PackageReference Include="Microsoft.Diagnostics.Runtime" Version="3.1.512801" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="SharpDbg.Cli.Tests" />
   </ItemGroup>
 
   <ItemGroup>

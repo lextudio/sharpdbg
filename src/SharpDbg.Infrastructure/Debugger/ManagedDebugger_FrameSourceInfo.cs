@@ -26,7 +26,7 @@ public partial class ManagedDebugger
 		if (frame is not ICorDebugILFrame ilFrame)
 			throw new InvalidOperationException("Active frame is not an IL frame");
 		var function = ilFrame.Function;
-		var module = _modules[function.Module.BaseAddress];
+		if (_modules.TryGetValue(function.Module.BaseAddress, out var module) is false) return null;
 		if (module.MetadataReader.HasSymbols is false && decompileIfNeeded)
 		{
 			// No PDB on disk — generate one via decompilation and update the module entry
@@ -47,7 +47,7 @@ public partial class ManagedDebugger
 				DecompiledSourceInfo? decompiledSourceInfo = null;
 				if (module.SymbolsFromDecompiled)
 				{
-					var callingUserCodeAssemblyPath = FindCallingUserCodeAssemblyPath(frame.Caller);
+					var callingUserCodeAssemblyPath = FindCallingUserCodeAssemblyPath(frame);
 					decompiledSourceInfo = CreateDecompiledSourceInfo(module, methodToken, callingUserCodeAssemblyPath);
 				}
 
@@ -59,15 +59,18 @@ public partial class ManagedDebugger
 	}
 
 	/// Walks the physical caller chain looking for the closest frame from a user code assembly
-	private string? FindCallingUserCodeAssemblyPath(ICorDebugFrame? startFrame)
+	private string? FindCallingUserCodeAssemblyPath(ICorDebugFrame callee)
 	{
-		for (var frame = startFrame; frame is not null; frame = frame.Caller)
+		foreach (var frame in IsDump ? FindCallersInDump(callee) : Callers(callee))
 		{
-			if (frame is not ICorDebugILFrame ilFrame) continue;
-			var callerModule = _modules[ilFrame.Function.Module.BaseAddress];
-			if (callerModule.IsUserCode) return callerModule.ModulePath;
+			if (frame is ICorDebugILFrame ilFrame && _modules.TryGetValue(ilFrame.Function.Module.BaseAddress, out var callerModule) && callerModule.IsUserCode) return callerModule.ModulePath;
 		}
 		return null;
+
+		static IEnumerable<ICorDebugFrame> Callers(ICorDebugFrame callee)
+		{
+			for (var frame = callee.Caller; frame is not null; frame = frame.Caller) yield return frame;
+		}
 	}
 
 	private static DecompiledSourceInfo? CreateDecompiledSourceInfo(ModuleInfo module, int methodToken, string? callingUserCodeAssemblyPath)

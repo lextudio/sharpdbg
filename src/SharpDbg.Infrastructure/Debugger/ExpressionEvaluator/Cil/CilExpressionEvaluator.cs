@@ -23,7 +23,7 @@ internal sealed class CilExpressionEvaluator(RuntimeAssemblyPrimitiveTypeClasses
 					return new EvaluationResult { Value = currentException };
 				}
 				using var handles = new EvaluationHandleScope();
-				var handle = handles.CreateOwnedHandle(reference);
+				if (handles.CreateOwnedHandle(reference) is not { } handle) return new EvaluationResult { Value = reference };
 				return new EvaluationResult { Value = handle, OwnedResultHandle = handles.DetachIfOwned(handle) };
 			}
 			var compiled = _compiler.TryCompile(expression, context, out var error, out var hasUnresolvedSymbol);
@@ -39,6 +39,8 @@ internal sealed class CilExpressionEvaluator(RuntimeAssemblyPrimitiveTypeClasses
 		}
 		catch (Exception ex)
 		{
+			// Creating an object is an evaluation too, and one that a dump does not implement
+			if (debugger.IsDump && ex.GetBaseException() is NotImplementedException) return new EvaluationResult { Error = "error: The code of a dump cannot be run." };
 			return new EvaluationResult { Error = $"error: {ex.Message}" };
 		}
 	}

@@ -53,7 +53,7 @@ public partial class ManagedDebugger
 				remaining -= chunk.length;
 			}
 		}
-		catch (COMException ex)
+		catch (Exception ex)
 		{
 			_logger?.Invoke($"The frame's instruction address is not available: {ex.Message}");
 		}
@@ -72,8 +72,9 @@ public partial class ManagedDebugger
 		}
 
 		var function = frame.Function;
-		var module = _modules[function.Module.BaseAddress];
-		var points = module.MetadataReader.GetSequencePoints(function.Token).AsValueEnumerable().OrderBy(point => point.Offset).ToList();
+		// The code of a dump's module without a file has a name and no lines
+		var module = _modules.GetValueOrDefault(function.Module.BaseAddress);
+		var points = module?.MetadataReader.GetSequencePoints(function.Token).AsValueEnumerable().OrderBy(point => point.Offset).ToList() ?? [];
 		var lines = new List<NativeCodeLine>();
 		foreach (var map in code.ILToNativeMapping.AsValueEnumerable().OrderBy(map => map.nativeStartOffset))
 		{
@@ -85,6 +86,8 @@ public partial class ManagedDebugger
 			if (lines.Count > 0 && lines[^1].NativeOffset == line.NativeOffset) lines.RemoveAt(lines.Count - 1);
 			if (lines.Count is 0 || lines[^1] with { NativeOffset = line.NativeOffset } != line) lines.Add(line);
 		}
-		return new NativeMethodCode(GetMethodFormattedName(module, module.MetadataReader.GetStateMachineKickoffMethodToken(function.Token) ?? function.Token, frame.TypeParameters), chunks, lines);
+		var name = module is null ? GetMethodNameFromLoadedMetadata(function)
+			: GetMethodFormattedName(module, module.MetadataReader.GetStateMachineKickoffMethodToken(function.Token) ?? function.Token, frame.TypeParameters);
+		return new NativeMethodCode(name, chunks, lines);
 	}
 }

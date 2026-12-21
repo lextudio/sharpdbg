@@ -27,6 +27,7 @@ upstream's code or interests change.
 | Honour expressionEvaluationOptions allowToString and showRawValues | vsdbg launch options, not DAP. |
 | Report memoryReference and instructionPointerReference | Upstream has no readMemory/disassemble request that would use them. |
 | `disassemble`: the machine code of a method on the stack with its source lines, through Capstone; `methodToken` and `ilOffset` of a frame | OpenDevelop's Disassembly window. In SharpDbg.Application, so the Android agent does not carry Capstone. |
+| Open a dump: `launch` with `dumpPath`, `moduleSearchPaths` and `debuggerLibraryDirectory` | OpenDevelop debugs dump files. Through ClrMD and the runtime's own mscordbi (`OpenVirtualProcess`), so only a dump of the same system and architecture; in SharpDbg.Application, away from the Android agent. |
 | Read and write memory and show registers | Standard DAP, on top of the fork-only memoryReference; the registers scope is only added for a client that asks (`registers: true` in `scopes`). |
 | Snapshots: a breakpoint with `snapshot: true` sends the stack and variables in a `snapshotTaken` event and continues | OpenDevelop's Snapshots window; an extension upstream has not been asked about. |
 | Edit and Continue (opt-in support, applyDeltas, delta symbols, apply while running, remap frames, clear remap plans) | Large, and its `sharpdbg/applyDeltas` request is a custom protocol for OpenDevelop's hot reload. |

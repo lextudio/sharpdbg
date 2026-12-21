@@ -385,7 +385,8 @@ public partial class ManagedDebugger
 			{
 				var interfaceToken = metadataReader.GetInterfaceImplProps(interfaceImpl).ptkIface;
 				var interfaceHandle = MetadataTokens.Handle(checked((int)interfaceToken.Value));
-				var peMetadataReader = _modules[currentType.Class.Module.BaseAddress].MetadataReader.PeMetadataReader;
+				if (_modules.TryGetValue(currentType.Class.Module.BaseAddress, out var module) is false) return false;
+				var peMetadataReader = module.MetadataReader.PeMetadataReader;
 				var interfaceName = interfaceHandle.Kind switch
 				{
 					HandleKind.TypeDefinition => FunctionBreakpointSignatureTypeProvider.GetTypeName(peMetadataReader, (TypeDefinitionHandle)interfaceHandle),

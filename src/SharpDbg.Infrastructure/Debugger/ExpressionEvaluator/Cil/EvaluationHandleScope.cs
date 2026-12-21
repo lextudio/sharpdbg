@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using ICorDebugSharp;
 
 namespace SharpDbg.Infrastructure.Debugger.ExpressionEvaluator.Cil;
@@ -18,15 +19,17 @@ internal sealed class EvaluationHandleScope : IDisposable
 		if (value.CorValue is ICorDebugHandleValue) return value;
 		if (value.CorValue is not ICorDebugReferenceValue { IsNull: false, Type: not CorElementType.BYREF } reference) return value;
 
-		var handle = CreateOwnedHandle(reference);
-		return CilValue.FromCorValue(handle);
+		return CreateOwnedHandle(reference) is { } handle ? CilValue.FromCorValue(handle) : value;
 	}
 
-	public ICorDebugHandleValue CreateOwnedHandle(ICorDebugReferenceValue reference)
+	/// <summary>Null for an object of a dump, which cannot have a handle and, as nothing moves it, does not need one.</summary>
+	public ICorDebugHandleValue? CreateOwnedHandle(ICorDebugReferenceValue reference)
 	{
 		var heap = reference.Dereference() as ICorDebugHeapValue2
 			?? throw new InvalidOperationException("The referenced debuggee value cannot be rooted");
-		var handle = heap.CreateHandle(CorDebugHandleType.HANDLE_STRONG);
+		var result = heap.TryCreateHandle(CorDebugHandleType.HANDLE_STRONG, out var handle);
+		if (result is unchecked((int)0x80004001)) return null; // E_NOTIMPL
+		Marshal.ThrowExceptionForHR(result);
 		_handles.Add(handle);
 		return handle;
 	}

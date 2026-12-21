@@ -30,6 +30,9 @@ public closed record SessionState
 	/// <summary>A remote attach request, carried out on ConfigurationDone</summary>
 	public sealed record RemoteAttachRequested(RemoteAttachInfo RemoteAttachInfo) : SessionState;
 
+	/// <summary>A request to open a dump, carried out on ConfigurationDone</summary>
+	public sealed record DumpRequested(string Path, Func<DumpProcess> Open) : SessionState;
+
 	/// <summary>
 	/// Attaching in the background: the debuggee may be suspended until its runtime is resumed, which happens after ConfigurationDone returns
 	/// </summary>
@@ -38,8 +41,9 @@ public closed record SessionState
 	/// <summary>Listening for the remote debuggee, whose process arrives with the CreateProcess event</summary>
 	public sealed record WaitingForRemoteDebuggee(ICorDebug CorDebug) : SessionState;
 
+	/// <param name="CorDebug">Null for a dump</param>
 	/// <param name="DebuggeeProcess">The process when the debugger launched it, which gives its exit code</param>
-	public sealed record Debugging(ICorDebug CorDebug, ICorDebugProcess Process, Process? DebuggeeProcess, bool IsRemote) : SessionState;
+	public sealed record Debugging(ICorDebug? CorDebug, ICorDebugProcess Process, Process? DebuggeeProcess, bool IsRemote) : SessionState;
 
 	/// <summary>Terminated or disconnected</summary>
 	public sealed record Ended : SessionState

@@ -2,6 +2,9 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using AwesomeAssertions;
 using AwesomeAssertions.Execution;
+using Gee.External.Capstone;
+using Gee.External.Capstone.X86;
+using SharpDbg.Application;
 using SharpDbg.Cli.Tests.Helpers;
 using SharpDbg.DapProtocol;
 
@@ -55,6 +58,23 @@ public class DisassembleTests(ITestOutputHelper testOutputHelper)
 		host.SendRequestSync(new DisassembleArguments { MemoryReference = frames[1].InstructionPointerReference!, InstructionOffset = -1000, InstructionCount = 1000 }).Instructions
 			.Should().ContainSingle(i => i.Symbol != null).Which.Symbol.Should().Contain("Main");
 		host.SendRequestSync(new DisassembleArguments { MemoryReference = "0x10", InstructionCount = 3 }).Instructions.Should().HaveCount(3).And.OnlyContain(i => IsValid(i) == false);
+	}
+
+	[Fact]
+	public void LongX64Code_IsDecoded_AcrossTheWindows()
+	{
+		// mov rax, imm64: ten bytes, which do not divide a window's 4096
+		byte[] instruction = [0x48, 0xB8, 1, 2, 3, 4, 5, 6, 7, 8];
+		// Then a byte that is no instruction in 64-bit code, and one more
+		byte[] code = [.. Enumerable.Repeat(instruction, 1000).SelectMany(i => i), 0x06, .. instruction];
+		using var disassembler = CapstoneDisassembler.CreateX86Disassembler(X86DisassembleMode.LittleEndian | X86DisassembleMode.Bit64);
+		var result = new List<Disassembler.Instruction>();
+
+		Disassembler.Decode(disassembler, 0x1000, code, 0, result);
+
+		result.Should().HaveCount(1002);
+		result.Where((_, i) => i is not 1000).Should().OnlyContain(i => i.Text == "movabs rax, 0x807060504030201");
+		result[1000].Text.Should().BeNull();
 	}
 
 	private static bool IsValid(DisassembledInstruction instruction) => instruction.PresentationHint != DisassembledInstruction.PresentationHintValue.Invalid;

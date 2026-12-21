@@ -648,6 +648,11 @@ public partial class ManagedDebugger
 		try
 		{
 			if (CorProcess is null) return false;
+			if (IsDump)
+			{
+				bp.Binding = new BreakpointBinding.Unbound("A dump has no breakpoints, as its code does not run.");
+				return false;
+			}
 
 			// Find the module whose symbols hold the document the path names. Only the best matches are tried, so that a breakpoint
 			// is never bound to a same-named file elsewhere because the file it names has no code at the line
@@ -746,7 +751,7 @@ public partial class ManagedDebugger
 	private bool TryBindFunctionBreakpoint(FunctionBreakpoint bp, ModuleInfo module)
 	{
 		if (module.MetadataReader.HasSymbols is false) return false;
-		if (bp.Binding is BreakpointBinding.Rejected) return false;
+		if (bp.Binding is BreakpointBinding.Rejected || IsDump) return false;
 		var wasVerified = bp.Verified;
 		try
 		{
@@ -779,7 +784,7 @@ public partial class ManagedDebugger
 		switch (_session)
 		{
 			case SessionState.NotStarted: return;
-			case SessionState.LaunchRequested or SessionState.AttachRequested or SessionState.RemoteAttachRequested:
+			case SessionState.LaunchRequested or SessionState.AttachRequested or SessionState.RemoteAttachRequested or SessionState.DumpRequested:
 				throw new InvalidOperationException("A launch or attach has already been requested.");
 			case SessionState.Attaching or SessionState.WaitingForRemoteDebuggee or SessionState.Debugging:
 				throw new InvalidOperationException("A process is already being debugged.");
@@ -824,7 +829,16 @@ public partial class ManagedDebugger
 
 	internal static IEnumerable<ICorDebugFrame> EnumerateFramesForThread(ICorDebugThread thread)
 	{
-		foreach (var chain in thread.EnumerateChains())
+		// Fails at once for a dump's thread, which gives no chains
+		IEnumerable<ICorDebugChain>? chains = null;
+		try { chains = thread.EnumerateChains(); }
+		catch (NotImplementedException) { }
+		if (chains is null)
+		{
+			foreach (var frame in WalkStack(thread)) yield return frame;
+			yield break;
+		}
+		foreach (var chain in chains)
 		{
 			if (chain.IsManaged is false) continue;
 			foreach (var frame in chain.EnumerateFrames())
@@ -847,7 +861,8 @@ public partial class ManagedDebugger
 			?? throw new InvalidOperationException("Evaluating an expression needs the file of the debuggee's System.Private.CoreLib.dll");
 	}
 
-	internal ModuleInfo GetModuleInfoForModule(ICorDebugModule module) => _modules[module.BaseAddress];
+	internal ModuleInfo GetModuleInfoForModule(ICorDebugModule module) => _modules.TryGetValue(module.BaseAddress, out var info) ? info
+		: throw new InvalidOperationException($"The file of {module.Name} was not found.");
 
 	internal ICorDebugValue? GetCurrentException(ThreadId threadId)
 	{
@@ -923,6 +938,7 @@ public partial class ManagedDebugger
 		_crossThreadDependencyNotificationClass = null;
 		_evalRejectedForCrossThreadDependency = null;
 		debugging.Process.TryDetach();
+		_dump?.Owner.Dispose();
 		debugging.DebuggeeProcess?.Dispose();
 		_session = SessionState.Ended.Instance;
 	}
@@ -960,6 +976,9 @@ public sealed class EvalStatus
 		_debugger._run = new RunState.Evaluating(_debugger._run, eval);
 		return new EvaluationScope(_debugger);
 	}
+
+	/// <exception cref="ManagedDebugger.EvalException">The debuggee is a dump</exception>
+	internal void ThrowIfDump() => _debugger.ThrowIfDump();
 
 	internal RunOnlyThreadScope RunOnlyThread(ICorDebugThread thread) => new(_debugger, _debugger.RunOnlyThreadForEvaluation(thread));
 

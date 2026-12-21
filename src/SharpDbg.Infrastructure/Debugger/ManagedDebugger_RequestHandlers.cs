@@ -249,6 +249,9 @@ public partial class ManagedDebugger
 				if (_noDebug) PerformLaunchWithoutDebugging(launchInfo);
 				else await PerformLaunch(launchInfo);
 				break;
+			case SessionState.DumpRequested dump:
+				PerformOpenDump(dump);
+				break;
 			case SessionState.RemoteAttachRequested { RemoteAttachInfo: var remoteAttachInfo }:
 				PerformRemoteAttach(remoteAttachInfo);
 				break;
@@ -583,7 +586,12 @@ public partial class ManagedDebugger
 		if (frame is ICorDebugILFrame ilFrame)
 		{
 			var function = ilFrame.Function;
-			var module = _modules[function.Module.BaseAddress];
+			if (_modules.TryGetValue(function.Module.BaseAddress, out var module) is false)
+			{
+				stackFrameInfo.Name = GetMethodNameFromLoadedMetadata(function);
+				stackFrameInfo.InstructionAddress = GetInstructionAddress(ilFrame);
+				return stackFrameInfo;
+			}
 			// returns null if the function is not a state machine method
 			var kickoffMethodToken = module.MetadataReader.GetStateMachineKickoffMethodToken(function.Token);
 			stackFrameInfo.Name = GetMethodFormattedName(module, kickoffMethodToken ?? function.Token, ilFrame.TypeParameters);
@@ -715,8 +723,9 @@ public partial class ManagedDebugger
 			{
 				var ilFrame = GetIlFrameForThreadIdAndStackDepth(variablesReference.ThreadId, variablesReference.FrameStackDepth);
 				var corDebugFunction = ilFrame.Function;
-				var module = _modules[corDebugFunction.Module.BaseAddress];
 				await AddCurrentException(result, variablesReference.ThreadId, variablesReference.FrameStackDepth);
+				// Without its module's file, which a dump's can lack, there are no names for the frame's variables
+				if (_modules.TryGetValue(corDebugFunction.Module.BaseAddress, out var module) is false) return result;
 				var classContainingHoistedLocalsValue = await AddArguments(module, corDebugFunction, result, variablesReference.ThreadId, variablesReference.FrameStackDepth);
 				await AddLocalVariables(module, corDebugFunction, result, variablesReference.ThreadId, variablesReference.FrameStackDepth, classContainingHoistedLocalsValue);
 			}
@@ -832,7 +841,7 @@ public partial class ManagedDebugger
 	public void Terminate()
 	{
 		_logger?.Invoke("Terminate");
-		if (CorProcess is not null)
+		if (CorProcess is not null && IsDump is false)
 		{
 			try
 			{
@@ -968,6 +977,7 @@ public partial class ManagedDebugger
 
 		async Task<ICorDebugValue> GetExceptionProperty(ICorDebugValue exception, string propertyName)
 		{
+			if (IsDump) return GetExceptionFieldOfDump(exception, propertyName) ?? throw new EvalException(DumpCannotRunMessage);
 			return await exception.GetPropertyValue(ProcessRuntimeEventsUntilEvalEvent, EvalStatus, (ICorDebugILFrame)thread.ActiveFrame, propertyName)
 				?? throw new InvalidOperationException($"Exception property '{propertyName}' returned no value");
 		}

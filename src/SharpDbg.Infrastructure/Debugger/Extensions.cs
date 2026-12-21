@@ -190,6 +190,7 @@ public static class Extensions
 	{
 		ICorDebugValue? returnValue = null;
 
+		evalStatus.ThrowIfDump();
 		startEval();
 
 		using var _ = evalStatus.BeginEvaluation(eval);

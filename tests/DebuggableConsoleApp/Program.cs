@@ -8,7 +8,7 @@ public static class Program
 	public static void Main(string[] args)
 	{
 		Console.WriteLine("DebuggableConsoleApp is running");
-		Console.WriteLine("Log2");
+		Console.WriteLine("Log2"); if (args is ["crash"]) CrashClass.Run();
 		var myLambdaClass = new MyLambdaClass();var myClassWithGenericMethod = new MyClassWithGenericMethod();
 		var myClass = new MyClass();
 		var myAsyncClass = new MyAsyncClass();

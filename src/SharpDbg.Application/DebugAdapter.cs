@@ -33,6 +33,7 @@ public class DebugAdapter : IDapRequestHandler
 	private bool _heldStop;
 
 	// The last launch/attach, replayed by a restart request.
+	private (string Path, Func<DumpProcess> Open, IReadOnlyList<string> ModuleDirectories)? _lastDump;
 	private LaunchInfo? _lastLaunchInfo;
 	private bool _lastJustMyCode = true;
 	private int? _lastAttachProcessId;
@@ -115,6 +116,9 @@ public class DebugAdapter : IDapRequestHandler
 
 	private ValueTask<DapResponse> HandleRequestCoreAsync(IDapRequest request, DapRequestContext context) => request switch
 	{
+		ContinueArguments or NextArguments or StepInArguments or StepOutArguments or PauseArguments or GotoArguments or SetVariableArguments
+			or WriteMemoryArguments or SetThreadsFrozenArguments or CreateObjectIdArguments or ApplyDeltasArguments when _debugger.IsDump =>
+			ValueTask.FromResult(DapResponse.Failure(new DapError("The process of a dump cannot be resumed or changed."))),
 		InitializeArguments args => Respond(args, a => HandleInitialize(a, context)),
 		LaunchArguments args => Respond(args, HandleLaunchAsync),
 		AttachArguments args => Respond(args, HandleAttachAsync),
@@ -566,8 +570,9 @@ public class DebugAdapter : IDapRequestHandler
 		return RunLocked<LaunchResponse>("Failed to launch", () =>
 		{
 			var config = arguments.AdditionalProperties;
+			var dumpPath = GetConfigValue<string>(config, "dumpPath");
 			var program = GetConfigValue<string>(config, "program");
-			if (string.IsNullOrEmpty(program))
+			if (string.IsNullOrEmpty(program) && string.IsNullOrEmpty(dumpPath))
 			{
 				return new DapError("Failed to launch: Missing program path");
 			}
@@ -586,6 +591,15 @@ public class DebugAdapter : IDapRequestHandler
 			_debugger.DecompileExternalCode = _decompileExternalCode;
 			_debugger.ClientSymbolsTimeout = _clientSymbolsTimeout;
 			ApplyExpressionEvaluationOptions(config);
+			if (string.IsNullOrEmpty(dumpPath) is false)
+			{
+				if (File.Exists(dumpPath) is false) return new DapError($"Failed to launch: dumpPath does not exist: {dumpPath}");
+				var libraryDirectory = GetConfigValue<string>(config, "debuggerLibraryDirectory");
+				_lastDump = (dumpPath, () => DumpFile.Open(dumpPath, libraryDirectory), GetConfigValue<List<string>>(config, "moduleSearchPaths") ?? []);
+				_lastJustMyCode = justMyCode;
+				_debugger.OpenDump(dumpPath, _lastDump.Value.Open, _lastDump.Value.ModuleDirectories, justMyCode);
+				return new LaunchResponse();
+			}
 			var console = GetConfigValue<string>(config, "console");
 			LaunchRequestConsoleType? launchRequestConsoleType = console switch
 			{
@@ -597,9 +611,9 @@ public class DebugAdapter : IDapRequestHandler
 			};
 			if (launchRequestConsoleType is null) return new DapError($"Failed to launch: Invalid console type: '{console}'");
 
-			(program, args) = Path.GetExtension(program).Equals(".dll", StringComparison.OrdinalIgnoreCase)
-				? ("dotnet", [program, ..args])
-				: (program, args);
+			(program, args) = Path.GetExtension(program!).Equals(".dll", StringComparison.OrdinalIgnoreCase)
+				? ("dotnet", [program!, ..args])
+				: (program!, args);
 
 			var launchInfo = new LaunchInfo
 			{
@@ -703,7 +717,9 @@ public class DebugAdapter : IDapRequestHandler
 				_debugger.DecompileExternalCode = _decompileExternalCode;
 				_debugger.ClientSymbolsTimeout = _clientSymbolsTimeout;
 				SubscribeToDebuggerEvents();
-				if (_lastLaunchInfo is not null)
+				if (_lastDump is var (dumpPath, open, moduleDirectories))
+					_debugger.OpenDump(dumpPath, open, moduleDirectories, _lastJustMyCode);
+				else if (_lastLaunchInfo is not null)
 					_debugger.Launch(_lastLaunchInfo, _lastJustMyCode);
 				else if (_lastAttachProcessId is int processId)
 					_debugger.Attach(processId, _lastJustMyCode, _lastAttachDebuggerLibraryDirectory);

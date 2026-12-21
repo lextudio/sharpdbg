@@ -14,7 +14,7 @@ internal static class Disassembler
 {
 	private const int MaxInstructions = 100_000;
 
-	private readonly record struct Instruction(ulong Address, byte[] Bytes, string? Text, int NativeOffset);
+	internal readonly record struct Instruction(ulong Address, byte[] Bytes, string? Text, int NativeOffset);
 
 	/// <summary>
 	/// The instructions around an address. In a method on the stack they are those of the method, with its source lines, and what is
@@ -110,20 +110,26 @@ internal static class Disassembler
 		}
 	}
 
-	private static void Decode(CapstoneDisassembler disassembler, ulong address, byte[] code, int nativeOffset, List<Instruction> result)
+	private const int WindowLength = 4096;
+
+	/// Decoding stops at data, and what is behind it is decoded anew: in windows, so that a method full of data does not take quadratic time
+	internal static void Decode(CapstoneDisassembler disassembler, ulong address, byte[] code, int nativeOffset, List<Instruction> result)
 	{
 		var position = 0;
 		while (position < code.Length)
 		{
-			var decoded = Decode(disassembler, code[position..], unchecked((long)(address + (ulong)position)));
+			var windowEnd = Math.Min(code.Length, position + WindowLength);
+			var decoded = Decode(disassembler, code[position..windowEnd], unchecked((long)(address + (ulong)position)));
 			foreach (var (bytes, text) in decoded)
 			{
 				result.Add(new Instruction(address + (ulong)position, bytes, text, nativeOffset + position));
 				position += bytes.Length;
 			}
 			if (position >= code.Length) break;
+			// The window's end may have cut an instruction, of at most 15 bytes: decode it in the next one
+			if (windowEnd < code.Length && windowEnd - position < 15) continue;
 			// Data between the instructions, or a cut off one: go on behind it
-			var skipped = code[position..Math.Min(code.Length, position + MinInstructionLength)];
+			var skipped = code[position..Math.Min(code.Length, position + (disassembler is CapstoneArm64Disassembler ? 4 : 1))];
 			result.Add(new Instruction(address + (ulong)position, skipped, null, nativeOffset + position));
 			position += skipped.Length;
 		}

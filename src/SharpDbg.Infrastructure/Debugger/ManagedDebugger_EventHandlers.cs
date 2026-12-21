@@ -91,7 +91,12 @@ public partial class ManagedDebugger
 
 	private void HandleModuleLoaded(object? sender, LoadModuleCorDebugManagedCallbackEventArgs loadModuleCorDebugManagedCallbackEventArgs)
 	{
-		var corModule = loadModuleCorDebugManagedCallbackEventArgs.Module;
+		AddModule(loadModuleCorDebugManagedCallbackEventArgs.Module);
+		Continue();
+	}
+
+	private void AddModule(ICorDebugModule corModule)
+	{
 		var modulePath = corModule.Name;
 		var moduleName = Path.GetFileName(modulePath);
 		var baseAddress = corModule.BaseAddress;
@@ -107,6 +112,10 @@ public partial class ManagedDebugger
 				metadataReader = copy.Reader;
 				modulePath = copy.Path;
 				moduleName = Path.GetFileName(modulePath);
+			}
+			else if (IsDump && corModule.IsInMemory is false)
+			{
+				if (TryLoadDumpModule(corModule, modulePath) is { } file) (metadataReader, modulePath) = file;
 			}
 			else if (corModule.IsInMemory)
 			{
@@ -130,25 +139,23 @@ public partial class ManagedDebugger
 		if (metadataReader is null)
 		{
 			_logger?.Invoke($"  Module metadata unavailable for {moduleName}");
-			Continue();
 			return;
 		}
 		if (TryConsumeTransientEvaluationModule(metadataReader.Mvid))
 		{
 			_logger?.Invoke($"  Ignoring transient evaluation module {metadataReader.Mvid}");
 			metadataReader.Dispose();
-			Continue();
 			return;
 		}
 
 		// EnC is enabled for assemblies/projects that are authored by the user, so we can use it as a heuristic to determine if this is user code or system code.
 		var isUserCode = corModule.JITCompilerFlags is CorDebugJITCompilerFlags.CORDEBUG_JIT_DISABLE_OPTIMIZATION or CorDebugJITCompilerFlags.CORDEBUG_JIT_ENABLE_ENC;
-		if (EnableEditAndContinue && isUserCode && metadataReader.HasSymbols)
+		if (IsDump is false && EnableEditAndContinue && isUserCode && metadataReader.HasSymbols)
 		{
 			var encHr = corModule.TrySetJITCompilerFlags(CorDebugJITCompilerFlags.CORDEBUG_JIT_ENABLE_ENC);
 			_logger?.Invoke($"  SetJITCompilerFlags(ENABLE_ENC) = 0x{encHr:X8}");
 		}
-		if (_justMyCode && isUserCode && metadataReader.HasSymbols)
+		if (IsDump is false && _justMyCode && isUserCode && metadataReader.HasSymbols)
 		{
 			// JMC Status starts as false
 			corModule.SetJMCStatus(true, 0, []);
@@ -187,8 +194,6 @@ public partial class ManagedDebugger
 				if (becameVerified) OnBreakpointChanged?.Invoke(breakpoint);
 			}
 		}
-
-		Continue();
 	}
 
 	private void HandleModuleUnloaded(object? sender, UnloadModuleCorDebugManagedCallbackEventArgs unloadModuleEvent)
