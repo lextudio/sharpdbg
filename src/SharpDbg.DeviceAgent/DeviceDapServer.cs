@@ -9,9 +9,9 @@ using SharpDbg.Infrastructure.Debugger;
 using SharpDbg.Infrastructure.Debugger.Breakpoints;
 using SharpDbg.Infrastructure.Debugger.Models.Response;
 
-// DAP transport for the in-process Android agent, on SharpDbg's own DapProtocol (MIT, generated from
+// DAP transport for the agent inside an app on a device, on SharpDbg's own DapProtocol (MIT, generated from
 // the DAP specification). It no longer depends on the OmniSharp DAP fork.
-internal sealed class AndroidDapServer : IDapRequestHandler
+internal sealed class DeviceDapServer : IDapRequestHandler
 {
     readonly Stream stream;
     readonly ManagedDebugger debugger;
@@ -22,14 +22,14 @@ internal sealed class AndroidDapServer : IDapRequestHandler
     bool attached, disconnected;
     bool linesAtOne = true, columnsAtOne = true;
 
-    internal AndroidDapServer(Stream stream, string token, string modules, Func<ICorDebug> factory, Action ready)
+    internal DeviceDapServer(Stream stream, string token, string modules, Func<ICorDebug> factory, Action ready)
     {
         if (string.IsNullOrEmpty(token)) throw new ArgumentException("A session token is required.", nameof(token));
         this.stream = stream;
         this.token = Encoding.UTF8.GetBytes(token);
         this.factory = factory;
         this.ready = ready;
-        debugger = new ManagedDebugger(message => Profiler.Log(4, "SharpDbg", message), modules);
+        debugger = new ManagedDebugger(message => Platform.Log(4, message), modules);
         debugger.OnStopped += (thread, reason, ids) => Event("stopped", new JsonObject { ["threadId"] = thread, ["reason"] = reason, ["allThreadsStopped"] = true, ["hitBreakpointIds"] = ids is null ? null : new JsonArray(ids.Select(id => (JsonNode?)JsonValue.Create(id)).ToArray()) });
         debugger.OnStopped2 += (thread, file, line, column, reason, ids) => Event("stopped", new JsonObject { ["threadId"] = thread, ["reason"] = reason, ["allThreadsStopped"] = true, ["source"] = Source(file), ["line"] = OutLine(line), ["column"] = OutColumn(column), ["hitBreakpointIds"] = ids is null ? null : new JsonArray(ids.Select(id => (JsonNode?)JsonValue.Create(id)).ToArray()) });
         debugger.OnBreakpointChanged += (bp, hitMessage) => Event("breakpoint", new JsonObject { ["reason"] = "changed", ["breakpoint"] = Breakpoint(bp, hitMessage) });
@@ -45,13 +45,13 @@ internal sealed class AndroidDapServer : IDapRequestHandler
     {
         try
         {
-            connection = new DapConnection(stream, stream, this, new DapConnectionOptions { Log = message => Profiler.Log(6, "SharpDbg", message) });
+            connection = new DapConnection(stream, stream, this, new DapConnectionOptions { Log = message => Platform.Log(6, message) });
             connection.Start();
             await connection.Completion;
         }
         finally
         {
-            Profiler.Log(4, "SharpDbg", "DAP server ending; attached=" + attached + " disconnected=" + disconnected);
+            Platform.Log(4, "DAP server ending; attached=" + attached + " disconnected=" + disconnected);
             ready();
             if (attached && !disconnected) try { debugger.Disconnect(false); } catch { }
             connection?.Stop();
@@ -88,7 +88,7 @@ internal sealed class AndroidDapServer : IDapRequestHandler
 
     async ValueTask<DapResponse> HandleJsonAsync(string command, JsonObject arguments)
     {
-        Profiler.Log(4, "SharpDbg", "DAP request: " + command);
+        Platform.Log(4, "DAP request: " + command);
         try
         {
             JsonObject body = await HandleAsync(command, arguments);
@@ -97,7 +97,7 @@ internal sealed class AndroidDapServer : IDapRequestHandler
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Profiler.Log(6, "SharpDbg", "DAP request failed: " + command + " " + ex);
+            Platform.Log(6, "DAP request failed: " + command + " " + ex);
             return DapResponse.Failure(new DapError(ex.Message));
         }
     }

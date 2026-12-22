@@ -15,7 +15,7 @@
     <PackageReference Include="MP.Microsoft.CodeAnalysis.CSharp.ExpressionEvaluator.ExpressionCompiler" Version="5.12.0" />
     <ProjectReference Include="../../src/SharpDbg.Infrastructure/SharpDbg.Infrastructure.csproj" />
     <ProjectReference Include="../../src/SharpDbg.DapProtocol/SharpDbg.DapProtocol.csproj" />
-    <Compile Include="../../src/SharpDbg.AndroidAgent/AndroidDapServer.cs" Link="AndroidDapServer.cs" />
+    <Compile Include="../../src/SharpDbg.DeviceAgent/DeviceDapServer.cs" Link="DeviceDapServer.cs" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

@@ -4,10 +4,10 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json.Nodes;
 
-// Production logging uses Android logcat, unavailable in the host-side transport test.
-internal static class Profiler { internal static void Log(int priority, string tag, string message) { } }
+// Each agent has its own Platform, whose log is not available in the host-side transport test.
+internal static class Platform { internal static void Log(int priority, string message) { } }
 
-public sealed class AndroidDapServerTests
+public sealed class DeviceDapServerTests
 {
     [Fact]
     public async Task SessionRequiresTokenAndReleasesStartupWhenAttachFails()
@@ -19,7 +19,7 @@ public sealed class AndroidDapServerTests
         using var accepted = await listener.AcceptTcpClientAsync();
         using var stream = client.GetStream();
         int factoryCalls = 0, readyCalls = 0;
-        var server = new AndroidDapServer(accepted.GetStream(), "secret", Path.GetTempPath(),
+        var server = new DeviceDapServer(accepted.GetStream(), "secret", Path.GetTempPath(),
             () => { factoryCalls++; throw new InvalidOperationException("factory failed"); }, () => readyCalls++);
         Task running = server.RunAsync();
         var response = await Request(stream, 1, "initialize", new JsonObject());
@@ -56,7 +56,7 @@ public sealed class AndroidDapServerTests
         await client.ConnectAsync(IPAddress.Loopback, ((IPEndPoint)listener.LocalEndpoint).Port);
         using var accepted = await listener.AcceptTcpClientAsync();
         using var stream = client.GetStream();
-        var server = new AndroidDapServer(accepted.GetStream(), "secret", Path.GetTempPath(), () => throw new InvalidOperationException("not attached"), () => { });
+        var server = new DeviceDapServer(accepted.GetStream(), "secret", Path.GetTempPath(), () => throw new InvalidOperationException("not attached"), () => { });
         Task running = server.RunAsync();
 
         var response = await Request(stream, 1, "initialize", new JsonObject());
@@ -76,16 +76,16 @@ public sealed class AndroidDapServerTests
     [InlineData("")]
     public void SessionRejectsMissingToken(string? token)
     {
-        Assert.Throws<ArgumentException>(() => new AndroidDapServer(Stream.Null, token!, Path.GetTempPath(), () => throw new InvalidOperationException(), () => { }));
+        Assert.Throws<ArgumentException>(() => new DeviceDapServer(Stream.Null, token!, Path.GetTempPath(), () => throw new InvalidOperationException(), () => { }));
     }
 
     // An Android app's assemblies are inside its APK: without the folder of their copies no breakpoint binds.
     [Fact]
     public void DebuggerGetsTheModuleDirectory()
     {
-        var server = new AndroidDapServer(Stream.Null, "secret", "/data/modules", () => throw new InvalidOperationException("not attached"), () => { });
+        var server = new DeviceDapServer(Stream.Null, "secret", "/data/modules", () => throw new InvalidOperationException("not attached"), () => { });
         const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
-        var debugger = typeof(AndroidDapServer).GetField("debugger", Private)!.GetValue(server)!;
+        var debugger = typeof(DeviceDapServer).GetField("debugger", Private)!.GetValue(server)!;
         Assert.Equal("/data/modules", debugger.GetType().GetField("_moduleDirectory", Private)!.GetValue(debugger));
     }
 
@@ -100,7 +100,7 @@ public sealed class AndroidDapServerTests
         await client.ConnectAsync(IPAddress.Loopback, ((IPEndPoint)listener.LocalEndpoint).Port);
         using var accepted = await listener.AcceptTcpClientAsync();
         using var stream = client.GetStream();
-        var server = new AndroidDapServer(accepted.GetStream(), "secret", Path.GetTempPath(), () => throw new InvalidOperationException("not attached"), () => { });
+        var server = new DeviceDapServer(accepted.GetStream(), "secret", Path.GetTempPath(), () => throw new InvalidOperationException("not attached"), () => { });
         Task running = server.RunAsync();
         var initialize = await Request(stream, 1, "initialize", new JsonObject { ["linesStartAt1"] = oneBased, ["columnsStartAt1"] = oneBased });
         Assert.True((bool?)initialize["success"]);

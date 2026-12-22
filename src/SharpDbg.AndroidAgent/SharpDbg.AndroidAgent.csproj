@@ -12,6 +12,9 @@
     <IlcGenerateCompleteTypeMetadata>true</IlcGenerateCompleteTypeMetadata>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../SharpDbg.DeviceAgent/*.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Silhouette" Version="4.2.0" />
     <PackageReference Include="ICorDebugSharp" Version="0.1.10" />
     <!-- The Android app SDK does not pass transitive dependencies of project references to NativeAOT. -->

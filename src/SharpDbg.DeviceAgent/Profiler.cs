@@ -1,13 +1,10 @@
 using System;
-using System.Runtime.InteropServices;
 using System.Threading;
 using Silhouette;
 
 internal unsafe class Profiler : CorProfilerCallback2Base
 {
     internal static readonly ManualResetEventSlim StartupGate = new(false);
-    [DllImport("log", EntryPoint="__android_log_write")]
-    internal static extern int Log(int priority, [MarshalAs(UnmanagedType.LPUTF8Str)] string tag, [MarshalAs(UnmanagedType.LPUTF8Str)] string message);
 
     protected override HResult QueryInterface(in Guid guid, out nint ptr)
     {
@@ -27,10 +24,9 @@ internal unsafe class Profiler : CorProfilerCallback2Base
 
     protected override HResult Initialize(int version)
     {
-        Log(4,"NaotProfiler","Silhouette Initialize entered");
-        if (Exports.StartCore() != 0) return HResult.E_FAIL;
-        bool ready = StartupGate.Wait(TimeSpan.FromSeconds(25));
-        Log(4,"NaotProfiler",ready ? "attachment completed; starting app" : "attachment timed out; starting app");
+        if (!Agent.Start()) return HResult.E_FAIL;
+        bool ready = StartupGate.Wait(Platform.StartupTimeout);
+        Platform.Log(ready ? 4 : 6, ready ? "attached; starting the app" : "no debugger connected in time; starting the app without it");
         return HResult.S_OK;
     }
 }

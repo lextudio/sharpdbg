@@ -16,9 +16,7 @@
     <IlcGenerateCompleteTypeMetadata>true</IlcGenerateCompleteTypeMetadata>
   </PropertyGroup>
   <ItemGroup>
-    <!-- The DAP server and the profiler entry point are the Android agent's -->
-    <Compile Include="../SharpDbg.AndroidAgent/AndroidDapServer.cs" />
-    <Compile Include="../SharpDbg.AndroidAgent/ProfilerFactory.cs" />
+    <Compile Include="../SharpDbg.DeviceAgent/*.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Silhouette" Version="4.2.0" />
