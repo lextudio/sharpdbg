@@ -1,0 +1,43 @@
+name: Publish the OpenDevelop iOS agent
+
+# LeXtudio.SharpDbg.IosAgent, the debug agent OpenDevelop puts into apps on iPhones and iPads. It is apart from
+# publish-opendevelop-packages.yml, and only runs when asked to, because it needs a macOS runner and those are scarce.
+# After a run, set SharpDbgIosAgentVersion in OpenDevelop's Directory.Packages.props to the version it printed.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: publish-opendevelop-ios-agent
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Pack and publish
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - name: Download the ClrMD fork
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./iac/sync-lextudio-packages.ps1
+      - name: Pack LeXtudio.SharpDbg.IosAgent
+        shell: pwsh
+        run: ./iac/pack-opendevelop-ios-agent.ps1 -Version "1.0.0-lextudio.${{ github.run_id }}.1"
+      - name: Push the package
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $package = Get-Item -LiteralPath "artifacts/packages/LeXtudio.SharpDbg.IosAgent.1.0.0-lextudio.${{ github.run_id }}.1.nupkg"
+          & dotnet nuget push $package.FullName --source https://nuget.pkg.github.com/lextudio/index.json --api-key $env:GITHUB_TOKEN --skip-duplicate
+          if ($LASTEXITCODE -ne 0) { throw "Pushing $($package.Name) failed." }
