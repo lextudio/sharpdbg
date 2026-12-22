@@ -56,13 +56,14 @@ public static class DebugAdapterProcessHelper
 		};
 	}
 
-	public static AttachArguments GetAttachRequest(int processId, bool justMyCode = true, bool decompileExternalCode = true, int? clientSymbolsTimeoutMs = null)
+	public static AttachArguments GetAttachRequest(int processId, bool justMyCode = true, bool decompileExternalCode = true, int? clientSymbolsTimeoutMs = null, bool suppressJitOptimization = false)
 	{
 		return new AttachArguments
 		{
 			AdditionalProperties = new JsonObject
 			{
 				["decompileExternalCode"] = JsonSerializer.SerializeToNode(decompileExternalCode),
+				["suppressJitOptimization"] = JsonSerializer.SerializeToNode(suppressJitOptimization),
 				["clientSymbolsTimeoutMs"] = JsonSerializer.SerializeToNode(clientSymbolsTimeoutMs ?? 0),
 				["name"] = JsonSerializer.SerializeToNode("AttachRequestName"),
 				["type"] = JsonSerializer.SerializeToNode("coreclr"),

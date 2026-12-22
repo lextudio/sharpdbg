@@ -20,6 +20,13 @@ public partial class ManagedDebugger
 	/// </summary>
 	public bool DecompileExternalCode { get; set; } = true;
 
+	/// <summary>
+	/// Compiles the modules that are not the user's without optimization, so that their code has a place for a breakpoint on every
+	/// statement and keeps its variables. The runtime still uses their code that was compiled ahead of time (ReadyToRun, as the
+	/// framework's is), which is optimized; only <c>DOTNET_ReadyToRun=0</c> in the program's environment keeps it from that.
+	/// </summary>
+	public bool SuppressJitOptimization { get; set; }
+
 	/// <summary>How long a thread waits for the client to supply symbols before the module is treated as having none.</summary>
 	public TimeSpan ClientSymbolsTimeout { get; set; } = DefaultClientSymbolsTimeout;
 
@@ -54,6 +61,11 @@ public partial class ManagedDebugger
 			if (_symbolWaiters.TryRemove(mvid, out var waiter)) waiter.TrySetResult(null);
 		}
 	}
+
+	/// <summary>Whether the client has provided symbols that the module does not use yet.</summary>
+	private bool HasProvidedSymbols(ModuleInfo moduleInfo) =>
+		DecompileExternalCode is false && moduleInfo.MetadataReader.HasSymbols is false
+			&& _clientSymbols.TryGetValue(moduleInfo.MetadataReader.Mvid, out var pdbPath) && pdbPath is not null;
 
 	private bool TryGetClientSymbols(ModuleInfo moduleInfo)
 	{

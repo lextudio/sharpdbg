@@ -381,6 +381,9 @@ public partial class ManagedDebugger
 			DeactivateIfUnused(corBreakpoint);
 		}
 
+		// The client provides the symbols of a decompiled document along with the first breakpoint in it
+		foreach (var module in _modules.Values.Where(HasProvidedSymbols).ToList()) LoadMissingSymbols(module);
+
 		// Create new breakpoints
 		var result = new List<SourceBreakpoint>();
 		foreach (var request in breakpoints)

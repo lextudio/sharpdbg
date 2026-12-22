@@ -171,11 +171,7 @@ public partial class ManagedDebugger
 		if (module.MetadataReader.HasSymbols is false && decompileIfNeeded)
 		{
 			// No PDB on disk — generate one via decompilation and update the module entry
-			if (GetCachedOrGeneratePdb(module))
-			{
-				module.SymbolsFromDecompiled = true;
-				OnModuleChanged?.Invoke(module);
-			}
+			LoadMissingSymbols(module);
 		}
 		if (module.MetadataReader.HasSymbols is false) return null;
 		if (frame.RuntimeAsyncFrame is { } runtimeAsyncFrame) return GetSourceInfoAtFrame(runtimeAsyncFrame, decompileIfNeeded);

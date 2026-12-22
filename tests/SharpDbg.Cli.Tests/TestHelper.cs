@@ -69,9 +69,9 @@ public static partial class TestHelper
 		return debugProtocolHost;
 	}
 
-	public static DebugProtocolHost WithAttachRequest(this DebugProtocolHost debugProtocolHost, int debuggableProcessId, bool justMyCode = true, bool decompileExternalCode = true, int? clientSymbolsTimeoutMs = null)
+	public static DebugProtocolHost WithAttachRequest(this DebugProtocolHost debugProtocolHost, int debuggableProcessId, bool justMyCode = true, bool decompileExternalCode = true, int? clientSymbolsTimeoutMs = null, bool suppressJitOptimization = false)
 	{
-		var attachRequest = DebugAdapterProcessHelper.GetAttachRequest(debuggableProcessId, justMyCode, decompileExternalCode, clientSymbolsTimeoutMs);
+		var attachRequest = DebugAdapterProcessHelper.GetAttachRequest(debuggableProcessId, justMyCode, decompileExternalCode, clientSymbolsTimeoutMs, suppressJitOptimization);
 		debugProtocolHost.SendRequestSync(attachRequest);
 		return debugProtocolHost;
 	}

@@ -720,10 +720,14 @@ public partial class ManagedDebugger
 		catch (Exception ex)
 		{
 			_logger?.Invoke($"Error binding breakpoint at {bp.FilePath}:{bp.RequestedLine}: {ex.Message}");
-			bp.Binding = new BreakpointBinding.Unbound($"Error binding breakpoint: {ex.Message}");
+			bp.Binding = new BreakpointBinding.Unbound(ex.HResult is CORDBG_E_UNABLE_TO_SET_BREAKPOINT
+				? "The breakpoint cannot be hit: the method's code is optimized, which left no place for it. Start the program with suppressJitOptimization, and with DOTNET_ReadyToRun=0 if the module was compiled ahead of time."
+				: $"Error binding breakpoint: {ex.Message}");
 			return false;
 		}
 	}
+
+	private const int CORDBG_E_UNABLE_TO_SET_BREAKPOINT = unchecked((int)0x80131345);
 
 	/// The modules whose symbols hold the document the path names, only those matching it best
 	private List<(ModuleInfo Module, SourceDocumentMatch Document)> FindBestDocumentMatches(string filePath)

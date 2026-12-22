@@ -30,11 +30,7 @@ public partial class ManagedDebugger
 		if (module.MetadataReader.HasSymbols is false && decompileIfNeeded)
 		{
 			// No PDB on disk — generate one via decompilation and update the module entry
-			if (GetCachedOrGeneratePdb(module))
-			{
-				module.SymbolsFromDecompiled = true;
-				OnModuleChanged?.Invoke(module);
-			}
+			LoadMissingSymbols(module);
 		}
 
 		if (module.MetadataReader.HasSymbols)
@@ -94,6 +90,16 @@ public partial class ManagedDebugger
 
 		var declaringType = metadataImport.GetNestedClassProps(typeDef);
 		return $"{GetFullMetadataTypeName(metadataImport, declaringType)}+{typeProps.szTypeDef}";
+	}
+
+	/// <summary>Gets symbols for a module without a PDB, and binds the breakpoints that waited for them.</summary>
+	private bool LoadMissingSymbols(ModuleInfo module)
+	{
+		if (GetCachedOrGeneratePdb(module) is false) return false;
+		module.SymbolsFromDecompiled = true;
+		OnModuleChanged?.Invoke(module);
+		if (IsDump is false) BindPendingBreakpoints(module);
+		return true;
 	}
 
 	private bool GetCachedOrGeneratePdb(ModuleInfo moduleInfo)

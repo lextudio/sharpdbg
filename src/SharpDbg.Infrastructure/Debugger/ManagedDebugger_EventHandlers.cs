@@ -155,6 +155,12 @@ public partial class ManagedDebugger
 			var encHr = corModule.TrySetJITCompilerFlags(CorDebugJITCompilerFlags.CORDEBUG_JIT_ENABLE_ENC);
 			_logger?.Invoke($"  SetJITCompilerFlags(ENABLE_ENC) = 0x{encHr:X8}");
 		}
+		if (IsDump is false && SuppressJitOptimization && isUserCode is false)
+		{
+			// Only possible while the module loads, before any of its methods is compiled
+			var flagsHr = corModule.TrySetJITCompilerFlags(CorDebugJITCompilerFlags.CORDEBUG_JIT_DISABLE_OPTIMIZATION);
+			_logger?.Invoke($"  SetJITCompilerFlags(DISABLE_OPTIMIZATION) = 0x{flagsHr:X8}");
+		}
 		if (IsDump is false && _justMyCode && isUserCode && metadataReader.HasSymbols)
 		{
 			// JMC Status starts as false
@@ -163,6 +169,8 @@ public partial class ManagedDebugger
 
 		var moduleInfo = new ModuleInfo(++_lastModuleId, corModule, modulePath, metadataReader, isUserCode);
 		_modules[baseAddress] = moduleInfo;
+		// Symbols the client provided before the module was loaded: its breakpoints in them bind as the module loads
+		if (HasProvidedSymbols(moduleInfo) && TryGetClientSymbols(moduleInfo)) moduleInfo.SymbolsFromDecompiled = true;
 		ForgetRemapPlans(baseAddress);
 		ModuleSet_Version++;
 		TryBindEntryBreakpoint(moduleInfo);
@@ -185,14 +193,17 @@ public partial class ManagedDebugger
 		}
 
 		// Try to bind any pending breakpoints now that we have a new module with symbols
-		if (metadataReader.HasSymbols)
+		if (metadataReader.HasSymbols) BindPendingBreakpoints(moduleInfo);
+	}
+
+	/// <summary>Binds the breakpoints that waited for the module's symbols.</summary>
+	private void BindPendingBreakpoints(ModuleInfo moduleInfo)
+	{
+		TryBindUnboundSourceBreakpoints();
+		foreach (var breakpoint in _breakpointManager.GetFunctionBreakpoints())
 		{
-			TryBindUnboundSourceBreakpoints();
-			foreach (var breakpoint in _breakpointManager.GetFunctionBreakpoints())
-			{
-				var becameVerified = TryBindFunctionBreakpoint(breakpoint, moduleInfo);
-				if (becameVerified) OnBreakpointChanged?.Invoke(breakpoint);
-			}
+			var becameVerified = TryBindFunctionBreakpoint(breakpoint, moduleInfo);
+			if (becameVerified) OnBreakpointChanged?.Invoke(breakpoint);
 		}
 	}
 
