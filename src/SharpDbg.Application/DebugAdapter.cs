@@ -558,6 +558,7 @@ public class DebugAdapter : IDapRequestHandler
 			SupportsReadMemoryRequest = true,
 			SupportsWriteMemoryRequest = true,
 			SupportsDisassembleRequest = true,
+			SupportsValueFormattingOptions = true,
 			// SharpDbg-specific: launch/attach decompileExternalCode, the symbolsNeeded event and the loadSymbols request; the
 			// createObjectId and deleteObjectId requests; the setThreadsFrozen request; scopes with registers: true; a source
 			// breakpoint with snapshot: true (and snapshotLimit, snapshotExpressions) and the snapshotTaken event; a source breakpoint's
@@ -1084,7 +1085,7 @@ public class DebugAdapter : IDapRequestHandler
 	{
 		return RunLocked<VariablesResponse>("Failed to get variables", async () =>
 		{
-			var variables = await _debugger.GetVariables(arguments.VariablesReference);
+			var variables = await _debugger.GetVariables(arguments.VariablesReference, arguments.Format?.Hex is true);
 			return new VariablesResponse
 			{
 				Variables = variables.Select(v => new Variable
@@ -1156,7 +1157,7 @@ public class DebugAdapter : IDapRequestHandler
 	{
 		return RunLocked<EvaluateResponse>("Failed to evaluate expression", async () =>
 		{
-			var variableInfo = await _debugger.Evaluate(arguments.Expression, arguments.FrameId);
+			var variableInfo = await _debugger.Evaluate(arguments.Expression, arguments.FrameId, arguments.Format?.Hex is true);
 			return new EvaluateResponse
 			{
 				Result = variableInfo.Value,

@@ -109,6 +109,9 @@ public partial class ManagedDebugger
 	public static bool AllowToString { get; set; } = true;
 	/// <summary>Whether DebuggerDisplay/ToString are suppressed and the raw value is shown (expressionEvaluationOptions.showRawValues).</summary>
 	public static bool ShowRawValues { get; set; }
+	/// <summary>Set while an expression with the ',raw' format specifier is shown: its value is raw too.</summary>
+	private static readonly AsyncLocal<bool> RawFormatSpecifier = new();
+	private static bool SuppressesDisplay => ShowRawValues || RawFormatSpecifier.Value;
 
 	private EntryBreakpointState _entryBreakpoint = EntryBreakpointState.NotRequested.Instance;
 	private ICorDebugFunctionBreakpoint? EntryCorBreakpoint => (_entryBreakpoint as EntryBreakpointState.Bound)?.CorBreakpoint;

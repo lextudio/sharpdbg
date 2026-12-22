@@ -36,7 +36,7 @@ public readonly record struct FrameStackDepth
 		Value = value;
 	}
 };
-public record struct VariablesReference(StoredReferenceKind ReferenceKind, ICorDebugValue? ObjectValue, ThreadId ThreadId, FrameStackDepth FrameStackDepth, string? DebuggerProxyTypeName, uint[]? ArrayIndices = null, uint? ArrayStartOffset = null, uint? ArrayCount = null, ICorDebugILFrame? Frame = null);
+public record struct VariablesReference(StoredReferenceKind ReferenceKind, ICorDebugValue? ObjectValue, ThreadId ThreadId, FrameStackDepth FrameStackDepth, string? DebuggerProxyTypeName, uint[]? ArrayIndices = null, uint? ArrayStartOffset = null, uint? ArrayCount = null, ICorDebugILFrame? Frame = null, bool Hex = false, bool UpperHex = false);
 /// <summary>
 /// Manages variable references for scopes and variables
 /// </summary>
@@ -58,6 +58,15 @@ public class VariableManager
 			var reference = _nextReference++;
 			_references[reference] = obj;
 			return reference;
+		}
+	}
+
+	/// <summary>Changes what a reference stands for, e.g. to show its children's integers in hexadecimal.</summary>
+	public void Update(int reference, Func<VariablesReference, VariablesReference> change)
+	{
+		lock (_lock)
+		{
+			if (_references.TryGetValue(reference, out var obj)) _references[reference] = change(obj);
 		}
 	}
 

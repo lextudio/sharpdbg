@@ -763,7 +763,26 @@ public partial class ManagedDebugger
 	/// <summary>
 	/// Get variables for a scope
 	/// </summary>
-	public async Task<List<VariableInfo>> GetVariables(int variablesReferenceInt)
+	/// <param name="hex">Whether the client asked for integers in hexadecimal (the DAP format option)</param>
+	public async Task<List<VariableInfo>> GetVariables(int variablesReferenceInt, bool hex = false)
+	{
+		var result = await GetVariablesCore(variablesReferenceInt);
+		// The children of an expression written with ',h' are in hexadecimal too, and so are theirs
+		if (_variableManager.GetReference(variablesReferenceInt) is { } reference && (hex || reference.Hex))
+			ShowInHex(result, reference.Hex ? reference.UpperHex : false);
+		return result;
+	}
+
+	private void ShowInHex(List<VariableInfo> variables, bool upperCase)
+	{
+		foreach (var variable in variables)
+		{
+			variable.Value = FormatSpecifiers.ToHex(variable.Value, variable.Type, upperCase);
+			if (variable.VariablesReference is not 0) _variableManager.Update(variable.VariablesReference, r => r with { Hex = true, UpperHex = upperCase });
+		}
+	}
+
+	private async Task<List<VariableInfo>> GetVariablesCore(int variablesReferenceInt)
 	{
 		var result = new List<VariableInfo>();
 
@@ -838,7 +857,9 @@ public partial class ManagedDebugger
 	/// <summary>
 	/// Evaluate an expression
 	/// </summary>
-	public async Task<VariableInfo> Evaluate(string expression, int? frameId)
+	/// <param name="expression">An expression, maybe with Visual Studio's format specifiers after it (<see cref="FormatSpecifiers"/>)</param>
+	/// <param name="hex">Whether the client asked for integers in hexadecimal (the DAP format option)</param>
+	public async Task<VariableInfo> Evaluate(string expression, int? frameId, bool hex = false)
 	{
 		_logger?.Invoke($"Evaluate: {expression}");
 		if (frameId is null or 0) throw new InvalidOperationException("Frame ID is required for evaluation");
@@ -847,11 +868,12 @@ public partial class ManagedDebugger
 
 		var frameInfo = _frameReferenceManager.GetFrameInfoById(frameId.Value);
 		if (frameInfo is not var (threadId, frameStackDepth)) throw new InvalidOperationException("Frame ID does not exist");
-		return await EvaluateInFrame(expression, threadId, frameStackDepth);
+		var specifiers = FormatSpecifiers.Parse(expression, out var bareExpression);
+		return await EvaluateInFrame(bareExpression, threadId, frameStackDepth, specifiers: specifiers, hexByDefault: hex);
 	}
 
 	/// <param name="assignmentTarget">What to assign the expression to, in a Visual Basic frame. The result then has no value</param>
-	private async Task<VariableInfo> EvaluateInFrame(string expression, ThreadId threadId, FrameStackDepth frameStackDepth, EvaluationAlias? boundVariable = null, bool throwOnError = false, string? assignmentTarget = null)
+	private async Task<VariableInfo> EvaluateInFrame(string expression, ThreadId threadId, FrameStackDepth frameStackDepth, EvaluationAlias? boundVariable = null, bool throwOnError = false, string? assignmentTarget = null, FormatSpecifiers specifiers = default, bool hexByDefault = false)
 	{
 		var thread = GetThread(threadId);
 
@@ -873,9 +895,17 @@ public partial class ManagedDebugger
 			};
 		}
 		if (assignmentTarget is not null) return new VariableInfo { Name = null!, Value = "", Type = null, VariablesReference = 0 };
-		var (friendlyTypeName, value, debuggerProxyTypeName, resultIsError) = await GetValueForCorDebugValueAsync(result.Value!, threadId, frameStackDepth, true);
+		// ',raw' leaves out DebuggerDisplay and ToString for this value, which the async local tells the formatting below
+		if (specifiers.Raw) RawFormatSpecifier.Value = true;
+		var (friendlyTypeName, value, debuggerProxyTypeName, resultIsError) = await GetValueForCorDebugValueAsync(result.Value!, threadId, frameStackDepth, escapeStringValue: specifiers.NoQuotes is false);
 		VariablePresentationHint? variablePresentationHint = resultIsError ? new VariablePresentationHint { Attributes = AttributesValue.FailedEvaluation } : null;
-		var variablesReference = GetVariablesReference(result.Value!, friendlyTypeName, threadId, frameStackDepth, debuggerProxyTypeName);
+		var variablesReference = GetVariablesReference(result.Value!, friendlyTypeName, threadId, frameStackDepth, debuggerProxyTypeName, specifiers);
+		var hex = specifiers.ShowsHex(hexByDefault);
+		if (hex)
+		{
+			value = FormatSpecifiers.ToHex(value, friendlyTypeName, specifiers.UpperHex);
+			if (variablesReference is not 0 && specifiers.Hex) _variableManager.Update(variablesReference, r => r with { Hex = true, UpperHex = specifiers.UpperHex });
+		}
 		var variableInfo = new VariableInfo
 		{
 			Name = null!,

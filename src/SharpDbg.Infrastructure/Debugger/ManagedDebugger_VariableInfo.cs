@@ -237,9 +237,18 @@ public partial class ManagedDebugger
 		}
 	}
 
-	private int GetVariablesReference(ICorDebugValue corDebugValue, string friendlyTypeName, ThreadId threadId, FrameStackDepth stackDepth, string? debuggerProxyTypeName)
+	private int GetVariablesReference(ICorDebugValue corDebugValue, string friendlyTypeName, ThreadId threadId, FrameStackDepth stackDepth, string? debuggerProxyTypeName, FormatSpecifiers specifiers = default)
 	{
-		return HasChildren(corDebugValue, friendlyTypeName) ? GenerateUniqueVariableReference(corDebugValue, threadId, stackDepth, debuggerProxyTypeName) : 0;
+		if (HasChildren(corDebugValue, friendlyTypeName) is false) return 0;
+		if ((specifiers.Results || specifiers.Raw) && corDebugValue.UnwrapDebugValue() is ICorDebugObjectValue objectValue and not ICorDebugArrayValue)
+		{
+			// ',results': the items of an enumerable in place of its members; ',raw': its own members, without the debugger proxy
+			if (specifiers.Results && IsEnumerable(objectValue.ExactType))
+				return _variableManager.CreateReference(new VariablesReference(StoredReferenceKind.EnumerableResults, corDebugValue, threadId, stackDepth, null));
+			if (specifiers.Raw)
+				return _variableManager.CreateReference(new VariablesReference(StoredReferenceKind.RawView, corDebugValue, threadId, stackDepth, null));
+		}
+		return GenerateUniqueVariableReference(corDebugValue, threadId, stackDepth, debuggerProxyTypeName);
 	}
 
 	private bool HasChildren(ICorDebugValue corDebugValue, string friendlyTypeName)
