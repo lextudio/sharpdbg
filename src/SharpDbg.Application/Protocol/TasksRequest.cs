@@ -52,4 +52,32 @@ public sealed record TaskItem
 	[JsonPropertyName("column")]
 	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 	public int? Column { get; init; }
+	/// <summary>An awaiting async method's logical stack, the innermost first: the method at its await, then the async methods that wait for it</summary>
+	[JsonPropertyName("frames")]
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public IReadOnlyList<TaskFrame>? Frames { get; init; }
+
+	/// <summary>Another listed task's stack already holds this task's method, as one of the async methods that wait for it</summary>
+	[JsonPropertyName("awaited")]
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+	public bool Awaited { get; init; }
+}
+
+public sealed record TaskFrame
+{
+	/// <summary>The method, as a stack frame names it</summary>
+	[JsonPropertyName("name")]
+	public required string Name { get; init; }
+
+	[JsonPropertyName("source")]
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public Source? Source { get; init; }
+
+	[JsonPropertyName("line")]
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public int? Line { get; init; }
+
+	[JsonPropertyName("column")]
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public int? Column { get; init; }
 }

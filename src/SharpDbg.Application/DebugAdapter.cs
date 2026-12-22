@@ -931,7 +931,15 @@ public class DebugAdapter : IDapRequestHandler
 				ThreadId = task.ThreadId,
 				Source = task.Location is { } location ? new Source { Path = location.FilePath, Name = Path.GetFileName(location.FilePath) } : null,
 				Line = task.Location?.Line,
-				Column = task.Location?.Column
+				Column = task.Location?.Column,
+				Frames = task.Frames?.Select(frame => new TaskFrame
+				{
+					Name = frame.Name,
+					Source = frame.Location is { } location ? new Source { Path = location.FilePath, Name = Path.GetFileName(location.FilePath) } : null,
+					Line = frame.Location?.Line,
+					Column = frame.Location?.Column
+				}).ToList(),
+				Awaited = task.Awaited
 			}).ToList()
 		});
 

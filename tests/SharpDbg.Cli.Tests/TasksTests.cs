@@ -42,5 +42,13 @@ public class TasksTests(ITestOutputHelper testOutputHelper)
 		awaiting.Status.Should().Be("awaiting");
 		awaiting.ThreadId.Should().BeNull();
 		awaiting.Line.Should().Be(CallerAwaitLine);
+
+		// TestAsync waits for WorkAsync, so the running task's chain already shows it; its own stack is itself at its await
+		awaiting.Awaited.Should().BeTrue();
+		var frame = awaiting.Frames.Should().ContainSingle().Subject;
+		frame.Name.Should().Contain("AsyncUnawaitedTaskClass.TestAsync");
+		frame.Line.Should().Be(CallerAwaitLine);
+		running.Awaited.Should().BeFalse();
+		running.Frames.Should().BeNull();
 	}
 }

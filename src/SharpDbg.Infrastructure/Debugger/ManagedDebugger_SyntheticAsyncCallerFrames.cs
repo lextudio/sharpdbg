@@ -38,6 +38,12 @@ public partial class ManagedDebugger
 			yield break;
 		}
 
+		foreach (var caller in GetAsyncCallers(stateMachine)) yield return caller;
+	}
+
+	/// <summary>The async methods that wait for the task of <paramref name="stateMachine"/>, the nearest first, from its continuations</summary>
+	private IEnumerable<SyntheticAsyncCallerFrame> GetAsyncCallers(ICorDebugValue stateMachine)
+	{
 		var visitedTasks = new HashSet<CORDB_ADDRESS>();
 		var visitedStateMachines = new HashSet<CORDB_ADDRESS>();
 		if (stateMachine is ICorDebugReferenceValue initialStateMachineReference) visitedStateMachines.Add(initialStateMachineReference.Value);

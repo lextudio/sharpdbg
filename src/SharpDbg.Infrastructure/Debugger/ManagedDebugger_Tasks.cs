@@ -8,7 +8,18 @@ namespace SharpDbg.Infrastructure.Debugger;
 /// <param name="Name">The async method, or the method of the task's delegate</param>
 /// <param name="ThreadId">The thread that runs an active task</param>
 /// <param name="Location">Where an active task runs, or where an async method waits</param>
-public sealed record DebuggeeTask(int? Id, string Status, string Name, int? ThreadId, (string FilePath, int Line, int Column)? Location);
+/// <param name="Frames">
+/// An awaiting async method's logical stack, the innermost first: the method at its await, then the async methods that wait for it.
+/// Null for other tasks: an active task's stack is its thread's
+/// </param>
+/// <param name="Awaited">Another listed task's stack holds this task's method, as one of the async methods that wait for it</param>
+public sealed record DebuggeeTask(int? Id, string Status, string Name, int? ThreadId, (string FilePath, int Line, int Column)? Location,
+	IReadOnlyList<DebuggeeTaskFrame>? Frames = null, bool Awaited = false);
+
+/// <summary>A call of an awaiting task's logical stack</summary>
+/// <param name="Name">The method, as a stack frame names it</param>
+/// <param name="Location">Where it waits</param>
+public sealed record DebuggeeTaskFrame(string Name, (string FilePath, int Line, int Column)? Location);
 
 public partial class ManagedDebugger
 {
@@ -29,7 +40,7 @@ public partial class ManagedDebugger
 		var running = RunningStateMachines();
 		var currentTasks = CurrentTasks();
 		var isTask = new Dictionary<(ulong, ulong), bool>();
-		var tasks = new List<DebuggeeTask>();
+		var tasks = new List<(DebuggeeTask Task, CORDB_ADDRESS? StateMachine, IReadOnlyList<CORDB_ADDRESS> Callers)>();
 		foreach (var heapObject in heap.EnumerateHeap())
 		{
 			var typeKey = (heapObject.type.token1, heapObject.type.token2);
@@ -49,10 +60,12 @@ public partial class ManagedDebugger
 				_logger?.Invoke($"The task at 0x{heapObject.address.Value:X} could not be read: {ex.Message}");
 			}
 		}
-		return tasks;
+		// A task that another one's chain already shows, as one of the methods waiting for it
+		var waiting = tasks.SelectMany(task => task.Callers).ToHashSet();
+		return tasks.Select(task => task.StateMachine is { } key && waiting.Contains(key) ? task.Task with { Awaited = true } : task.Task).ToList();
 	}
 
-	private DebuggeeTask? ReadTask(ICorDebugObjectValue task, CORDB_ADDRESS address, Dictionary<CORDB_ADDRESS, (int ThreadId, ICorDebugILFrame Frame)> running,
+	private (DebuggeeTask Task, CORDB_ADDRESS? StateMachine, IReadOnlyList<CORDB_ADDRESS> Callers)? ReadTask(ICorDebugObjectValue task, CORDB_ADDRESS address, Dictionary<CORDB_ADDRESS, (int ThreadId, ICorDebugILFrame Frame)> running,
 		Dictionary<CORDB_ADDRESS, int> currentTasks)
 	{
 		var flags = ReadInt32Field(task, "m_stateFlags") ?? 0;
@@ -63,9 +76,14 @@ public partial class ManagedDebugger
 		if (GetInstanceFieldValue(task, "StateMachine") is { } stateMachine && CreateSyntheticAsyncCallerFrame(stateMachine) is { } method)
 		{
 			var name = GetMethodFormattedName(method.Module, method.KickoffMethodToken, stateMachine.UnwrapDebugValueToObjectOrNull()?.ExactType.TypeParameters, MethodNameStyle.Qualified);
-			if (ValueAddress(stateMachine) is { } key && running.TryGetValue(key, out var run))
-				return new DebuggeeTask(id, "active", name, run.ThreadId, InnermostLocation(run.ThreadId, frame => IsSameFunction(frame, run.Frame)));
-			return new DebuggeeTask(id, "awaiting", name, null, AwaitLocation(method));
+			var key = ValueAddress(stateMachine);
+			var callers = GetAsyncCallers(stateMachine).ToList();
+			var callerKeys = callers.Select(caller => caller.StateMachine is { } value ? ValueAddress(value) : null).OfType<CORDB_ADDRESS>().ToList();
+			if (key is { } stateMachineAddress && running.TryGetValue(stateMachineAddress, out var run))
+				return (new DebuggeeTask(id, "active", name, run.ThreadId, InnermostLocation(run.ThreadId, frame => IsSameFunction(frame, run.Frame))), key, callerKeys);
+			var location = AwaitLocation(method);
+			var frames = new[] { new DebuggeeTaskFrame(method.Name, location) }.Concat(callers.Select(caller => new DebuggeeTaskFrame(caller.Name, AwaitLocation(caller)))).ToList();
+			return (new DebuggeeTask(id, "awaiting", name, null, location, frames), key, callerKeys);
 		}
 
 		if (GetInstanceFieldValue(task, "m_action")?.UnwrapDebugValue() is not ICorDebugDelegateObjectValue action) return null;
@@ -73,9 +91,8 @@ public partial class ManagedDebugger
 		if (_modules.TryGetValue(function.Module.BaseAddress, out var module) is false) return null;
 		var delegateName = GetMethodFormattedName(module, (int)function.Token, null, MethodNameStyle.Qualified);
 		if (currentTasks.TryGetValue(address, out var threadId))
-			return new DebuggeeTask(id, "active", delegateName, threadId,
-				InnermostLocation(threadId, frame => IsSameFunction(frame, function)));
-		return (flags & TaskStartedFlag) != 0 ? new DebuggeeTask(id, "scheduled", delegateName, null, null) : null;
+			return (new DebuggeeTask(id, "active", delegateName, threadId, InnermostLocation(threadId, frame => IsSameFunction(frame, function))), null, []);
+		return (flags & TaskStartedFlag) != 0 ? (new DebuggeeTask(id, "scheduled", delegateName, null, null), null, []) : null;
 	}
 
 	/// <summary>The state machines whose MoveNext a thread runs, by the address of the state machine, with the innermost such frame</summary>
