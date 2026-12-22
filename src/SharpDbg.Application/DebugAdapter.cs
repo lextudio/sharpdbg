@@ -111,6 +111,7 @@ public class DebugAdapter : IDapRequestHandler
 		Connection.RegisterRequest<CreateObjectIdArguments>();
 		Connection.RegisterRequest<DeleteObjectIdArguments>();
 		Connection.RegisterRequest<SetThreadsFrozenArguments>();
+		Connection.RegisterRequest<TasksArguments>();
 		Connection.RegisterRequest<VsCustomMessageArguments>();
 	}
 
@@ -142,6 +143,7 @@ public class DebugAdapter : IDapRequestHandler
 		CreateObjectIdArguments args => Respond(args, HandleCreateObjectIdAsync),
 		DeleteObjectIdArguments args => Respond(args, HandleDeleteObjectIdAsync),
 		SetThreadsFrozenArguments args => Respond(args, HandleSetThreadsFrozenAsync),
+		TasksArguments args => Respond(args, HandleTasksAsync),
 		ScopesArguments args => Respond(args, HandleScopesAsync),
 		VariablesArguments args => Respond(args, HandleVariablesAsync),
 		ReadMemoryArguments args => Respond(args, HandleReadMemoryAsync),
@@ -563,7 +565,7 @@ public class DebugAdapter : IDapRequestHandler
 			// createObjectId and deleteObjectId requests; the setThreadsFrozen request; scopes with registers: true; a source
 			// breakpoint with snapshot: true (and snapshotLimit, snapshotExpressions) and the snapshotTaken event; a source breakpoint's
 			// filter, key and waitFor (the key of another), and an exception filter option's modules
-			AdditionalProperties = new JsonObject { ["supportsClientSymbols"] = true, ["supportsObjectIds"] = true, ["supportsFreezeThreads"] = true, ["supportsRegisters"] = true, ["supportsSnapshots"] = true, ["supportsBreakpointRules"] = true },
+			AdditionalProperties = new JsonObject { ["supportsClientSymbols"] = true, ["supportsObjectIds"] = true, ["supportsFreezeThreads"] = true, ["supportsTasks"] = true, ["supportsRegisters"] = true, ["supportsSnapshots"] = true, ["supportsBreakpointRules"] = true },
 			ExceptionBreakpointFilters =
 			[
 				new ExceptionBreakpointsFilter { Filter = "all", Label = "All Exceptions", Default = false },
@@ -917,6 +919,21 @@ public class DebugAdapter : IDapRequestHandler
 
 	private ValueTask<DapResult<SetThreadsFrozenResponse>> HandleSetThreadsFrozenAsync(SetThreadsFrozenArguments arguments) =>
 		RunLocked<SetThreadsFrozenResponse>("Failed to freeze or thaw the threads", () => new SetThreadsFrozenResponse { FrozenThreadIds = _debugger.SetThreadsFrozen(arguments.ThreadIds, arguments.Frozen) });
+
+	private ValueTask<DapResult<TasksResponse>> HandleTasksAsync(TasksArguments arguments) =>
+		RunLocked<TasksResponse>("Failed to read the tasks", () => new TasksResponse
+		{
+			Tasks = _debugger.GetTasks().Select(task => new TaskItem
+			{
+				Id = task.Id,
+				Status = task.Status,
+				Name = task.Name,
+				ThreadId = task.ThreadId,
+				Source = task.Location is { } location ? new Source { Path = location.FilePath, Name = Path.GetFileName(location.FilePath) } : null,
+				Line = task.Location?.Line,
+				Column = task.Location?.Column
+			}).ToList()
+		});
 
 	private ValueTask<DapResult<ApplyDeltasResponse>> HandleApplyDeltasAsync(ApplyDeltasArguments arguments)
 	{
