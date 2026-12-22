@@ -97,6 +97,18 @@ public partial class ManagedDebugger
 		_logger?.Invoke($"ApplyChanges = 0x{hr:X8}");
 		if (hr < 0) return new DeltaApplyResult(false, $"ApplyChanges failed with HRESULT 0x{hr:X8} (jitFlags={flags})", hr);
 
+		try
+		{
+			module.MetadataReader.SetUpdatedMetadata(UpdatedModuleMetadata.Save(module.Module));
+		}
+		catch (Exception ex)
+		{
+			// The update itself is in place; expressions in the updated methods will fail
+			_logger?.Invoke($"Applied delta, but could not read the updated metadata of {module.ModuleName}: {ex.Message}");
+		}
+		// What was compiled or cached for the module's old metadata must not be used again
+		ModuleSet_Version++;
+
 		// Whatever plan an updated method had was for the version it no longer is.
 		if (updatedMethodTokens is not null)
 			foreach (var token in updatedMethodTokens) _remapPlans.Remove((module.BaseAddress, token));

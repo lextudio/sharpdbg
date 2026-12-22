@@ -456,6 +456,136 @@ public class EditAndContinueTests(ITestOutputHelper testOutputHelper)
 		}
 	}
 
+	/// <summary>
+	/// An expression in a method that a delta replaced: its parameter, a local of the baseline, a local and a constant the edit added with
+	/// types the baseline does not refer to, and a method the edit added. Applied twice, as a second delta builds on the first.
+	/// </summary>
+	[Fact]
+	public async Task ApplyDelta_ThenAnExpressionInTheUpdatedMethod_SeesItsParametersAndLocals()
+	{
+		const string target = """
+			using System;
+			using System.Diagnostics;
+			public static class Target
+			{
+			    public static string Get(int n)
+			    {
+			        var kept = "VERSION";
+			        LOCALS
+			        if (n > 1) Debugger.Break();
+			        return kept + n;
+			    }
+			    ADDED
+			}
+			public static class Program
+			{
+			    public static int Main()
+			    {
+			        Target.Get(1);
+			        Debugger.Break();
+			        Target.Get(2);
+			        Target.Get(3);
+			        return 0;
+			    }
+			}
+			""";
+		static string Text(string version, string locals, string added) => target.Replace("VERSION", version).Replace("LOCALS", locals).Replace("ADDED", added);
+		var dir = Path.Combine(Path.GetTempPath(), "sharpdbg-enc-evaluate-" + Guid.NewGuid().ToString("N"));
+		Directory.CreateDirectory(dir);
+		try
+		{
+			var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
+				.Where(p => Path.GetFileName(p) is "System.Private.CoreLib.dll" or "System.Runtime.dll" or "System.Console.dll" or "netstandard.dll")
+				.Select(p => MetadataReference.CreateFromFile(p)).ToArray();
+			var sourcePath = Path.Combine(dir, "Program.cs");
+			CSharpCompilation Make(string text) => CSharpCompilation.Create("enc_evaluate",
+				[CSharpSyntaxTree.ParseText(SourceText.From(text, Encoding.UTF8), path: sourcePath)], refs,
+				new CSharpCompilationOptions(OutputKind.ConsoleApplication, optimizationLevel: OptimizationLevel.Debug));
+			var compilation = Make(Text("v1", "", ""));
+			var pe = new MemoryStream();
+			var pdb = new MemoryStream();
+			var pdbPath = Path.Combine(dir, "enc_evaluate.pdb");
+			compilation.Emit(pe, pdb, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb, pdbFilePath: pdbPath)).Success.Should().BeTrue();
+			var dll = Path.Combine(dir, "enc_evaluate.dll");
+			File.WriteAllBytes(dll, pe.ToArray());
+			File.WriteAllBytes(pdbPath, pdb.ToArray());
+			File.WriteAllText(Path.Combine(dir, "enc_evaluate.runtimeconfig.json"),
+				"""{"runtimeOptions":{"tfm":"netMAJOR.0","framework":{"name":"Microsoft.NETCore.App","version":"MAJOR.0.0"}}}"""
+					.Replace("MAJOR", Environment.Version.Major.ToString()));
+			var metadata = ModuleMetadata.CreateFromImage(pe.ToArray());
+			var reader = metadata.GetMetadataReader();
+			var mvid = reader.GetGuid(reader.GetModuleDefinition().Mvid);
+			var baseline = EmitBaseline.CreateInitialBaseline(compilation, metadata,
+				_ => EditAndContinueMethodDebugInformation.Create(ImmutableArray<byte>.Empty, ImmutableArray<byte>.Empty),
+				_ => default(StandaloneSignatureHandle), hasPortableDebugInformation: true);
+
+			var stops = System.Threading.Channels.Channel.CreateUnbounded<int>();
+			var debugger = new ManagedDebugger(m => testOutputHelper.WriteLine(m)) { EnableEditAndContinue = true };
+			debugger.OnStopped += (tid, _, _) => stops.Writer.TryWrite(tid);
+			debugger.OnStopped2 += (tid, _, _, _, _, _) => stops.Writer.TryWrite(tid);
+			async Task<int> NextStop() => await stops.Reader.ReadAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(TimeSpan.FromSeconds(30));
+			void Apply(string text, bool addsMethod)
+			{
+				var next = Make(text);
+				var edits = new List<SemanticEdit> { new(SemanticEditKind.Update,
+					compilation.GetTypeByMetadataName("Target")!.GetMembers("Get")[0], next.GetTypeByMetadataName("Target")!.GetMembers("Get")[0]) };
+				if (addsMethod) edits.Add(new SemanticEdit(SemanticEditKind.Insert, null, next.GetTypeByMetadataName("Target")!.GetMembers("Twice")[0]));
+				MemoryStream metadataDelta = new(), ilDelta = new(), pdbDelta = new();
+				var diff = next.EmitDifference(baseline, edits, _ => false, metadataDelta, ilDelta, pdbDelta);
+				diff.Success.Should().BeTrue();
+				(compilation, baseline) = (next, diff.Baseline!);
+				var result = debugger.ApplyDelta(mvid, metadataDelta.ToArray(), ilDelta.ToArray(), pdbDelta.ToArray(),
+					diff.UpdatedMethods.Select(method => MetadataTokens.GetToken(method)).ToArray());
+				result.Success.Should().BeTrue(result.Message);
+			}
+			// The frame of Get, above it is Debugger.Break
+			async Task<string> Value(int thread, string expression)
+			{
+				// As the adapter does for a request: the evaluation reads the runtime's events itself
+				using (await debugger.DapRequestAndRuntimeEventLock.LockAsync())
+					return (await debugger.Evaluate(expression, debugger.GetStackTrace(thread).First(frame => frame.Name.Contains("Get")).Id)).Value;
+			}
+
+			debugger.Launch(new LaunchInfo
+			{
+				LaunchRequestConsoleType = LaunchRequestConsoleType.InternalConsole, Cwd = dir,
+				Program = DotnetHost, StopAtEntry = false, Arguments = [dll], Env = new Dictionary<string, string>(),
+			}, justMyCode: false);
+			try
+			{
+				await debugger.ConfigurationDone();
+				debugger.HandleContinueRequest(await Edited("v2", "var added = new Version(4, n); const long Constant = 7;", "public static int Twice(int x) => x * 2;", true));
+				var thread = await NextStop();
+				(await Value(thread, "n + 1")).Should().Be("3");
+				(await Value(thread, "kept")).Should().Contain("v2");
+				(await Value(thread, "added.Major + added.Minor")).Should().Be("6");
+				(await Value(thread, "Constant")).Should().Be("7");
+				(await Value(thread, "Twice(n)")).Should().Be("4");
+
+				Apply(Text("v3", "var added = TimeSpan.FromSeconds(n);", "public static int Twice(int x) => x * 2;"), addsMethod: false);
+				debugger.HandleContinueRequest(thread);
+				thread = await NextStop();
+				(await Value(thread, "kept + n")).Should().Contain("v33");
+				(await Value(thread, "added.Seconds")).Should().Be("3");
+			}
+			finally
+			{
+				try { debugger.Disconnect(true); } catch { }
+			}
+
+			async Task<int> Edited(string version, string locals, string added, bool addsMethod)
+			{
+				var thread = await NextStop();
+				Apply(Text(version, locals, added), addsMethod);
+				return thread;
+			}
+		}
+		finally
+		{
+			try { Directory.Delete(dir, true); } catch { }
+		}
+	}
+
 	/// <summary>Unchanged line ranges between two texts (1-based), from a longest common subsequence of their lines.</summary>
 	private static UnchangedLineRange[] UnchangedLines(string oldText, string newText)
 	{

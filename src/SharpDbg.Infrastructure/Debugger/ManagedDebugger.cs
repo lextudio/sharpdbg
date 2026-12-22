@@ -99,7 +99,7 @@ public partial class ManagedDebugger
 	private ICorDebugFunction? _suppressFinalizeFunction;
 	/// <summary>
 	/// Monotonically increasing version of the set of loaded debuggee modules. Incremented whenever a module
-	/// is loaded or unloaded, so anything derived from <see cref="AllModules"/> (the expression compile cache and the
+	/// is loaded or unloaded or its metadata changes (Edit and Continue), so anything derived from <see cref="AllModules"/> (the expression compile cache and the
 	/// metadata-blocks cache) can detect staleness and rebuild.
 	/// </summary>
 	internal int ModuleSet_Version { get; private set; }

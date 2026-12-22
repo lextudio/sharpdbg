@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
+using System.Runtime.InteropServices;
 using Ardalis.GuardClauses;
 using ICorDebugSharp;
 using Microsoft.CodeAnalysis;
@@ -184,7 +185,7 @@ internal sealed class CilExpressionCompiler(ManagedDebugger debugger)
 		context.RootValue is null ? frame.Function.Token : 0,
 		EvaluationContextBase.NormalizeILOffset((uint)frame.IP.pnOffset),
 		frame.Function.LocalVarSigToken,
-		module.MetadataReader.PdbMetadataReader,
+		module.MetadataReader.GetPdbReaderOfMethod(frame.Function.Token),
 		hasException,
 		context.Aliases.Select(alias => new ExpressionVariable(alias.Name, alias.AssemblyQualifiedTypeName)).ToList());
 
@@ -297,8 +298,7 @@ internal sealed class CilExpressionCompiler(ManagedDebugger debugger)
 		var builder = ImmutableArray.CreateBuilder<MetadataBlock>(modules.Count);
 		foreach (var moduleInfo in modules)
 		{
-			var tables = moduleInfo.Module.GetMetaDataInterface<IMetaDataTables2>();
-			var (pointer, size) = tables.MetaDataStorage;
+			var (pointer, size) = GetMetadata(moduleInfo);
 			var reader = moduleInfo.MetadataReader.PeMetadataReader;
 			var module = reader.GetModuleDefinition();
 			var generationId = module.GenerationId.IsNil ? Guid.Empty : reader.GetGuid(module.GenerationId);
@@ -306,9 +306,15 @@ internal sealed class CilExpressionCompiler(ManagedDebugger debugger)
 				new ModuleId(moduleInfo.MetadataReader.Mvid, moduleInfo.ModuleName),
 				generationId,
 				pointer,
-				checked((int)size)));
+				size));
 		}
 		return builder.ToImmutable();
+	}
+
+	private static (nint Pointer, int Size) GetMetadata(ModuleInfo module)
+	{
+		if (module.MetadataReader.UpdatedMetadata is { } updated) return (Marshal.UnsafeAddrOfPinnedArrayElement(updated, 0), updated.Length);
+		return module.Module.GetMetaDataInterface<IMetaDataTables2>().MetaDataStorage;
 	}
 
 	private List<ModuleInfo> GetMetadataModulesPreferringModule(ICorDebugModule preferredModule)
@@ -357,7 +363,7 @@ internal sealed class CilExpressionCompiler(ManagedDebugger debugger)
 			: (StandaloneSignatureHandle)MetadataTokens.Handle(frame.Function.LocalVarSigToken);
 		var localInfo = metadataDecoder.GetLocalInfo(localSignature);
 		var ilOffset = EvaluationContextBase.NormalizeILOffset((uint)frame.IP.pnOffset);
-		var pdbReader = moduleInfo.MetadataReader.PdbMetadataReader;
+		var pdbReader = moduleInfo.MetadataReader.GetPdbReaderOfMethod(methodToken);
 		var debugInfo = pdbReader is null
 			? MethodDebugInfo<TypeSymbol, LocalSymbol>.None
 			: MethodDebugInfo<TypeSymbol, LocalSymbol>.ReadFromPortable(pdbReader, methodToken, ilOffset, symbolProvider, isVisualBasicMethod: false);

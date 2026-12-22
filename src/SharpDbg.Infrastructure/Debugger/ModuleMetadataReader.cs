@@ -21,8 +21,12 @@ public partial class ModuleMetadataReader : IDisposable
 	private readonly List<MetadataReaderProvider> _pdbDeltaProviders = [];
 	private readonly List<MetadataReader> _pdbDeltaReaders = [];
 	private readonly Dictionary<int, (MetadataReader Reader, MethodDebugInformation DebugInfo)> _updatedMethodDebugInfo = [];
-	internal MetadataReader PeMetadataReader => _peMetadataReader;
-	internal MetadataReader? PdbMetadataReader => _pdbMetadataReader;
+	// With the deltas merged in: the metadata the module has now. Its method bodies are not in the PE file, so what reads bodies uses _peMetadataReader
+	private byte[]? _updatedMetadata;
+	private MetadataReader? _updatedMetadataReader;
+	internal MetadataReader PeMetadataReader => _updatedMetadataReader ?? _peMetadataReader;
+	/// <summary>The bytes of <see cref="PeMetadataReader"/> at a fixed address, or null when no delta was applied.</summary>
+	internal byte[]? UpdatedMetadata => _updatedMetadata;
 	private Guid? _mvid;
 	internal Guid Mvid => _mvid ??= _peMetadataReader.GetGuid(_peMetadataReader.GetModuleDefinition().Mvid);
 	private static readonly Guid VisualBasicLanguage = new("3a12d0b8-c26c-11d0-b442-00a0244a1dd2");
@@ -319,6 +323,17 @@ public partial class ModuleMetadataReader : IDisposable
 			provider?.Dispose();
 		}
 	}
+
+	/// <param name="metadata">The module's whole metadata after a delta, in a pinned array</param>
+	internal unsafe void SetUpdatedMetadata(byte[] metadata)
+	{
+		_updatedMetadataReader = new MetadataReader((byte*)System.Runtime.InteropServices.Marshal.UnsafeAddrOfPinnedArrayElement(metadata, 0), metadata.Length);
+		_updatedMetadata = metadata;
+	}
+
+	/// <summary>The reader with the scopes, locals and constants of a method: of the last delta that updated it, else the baseline's.</summary>
+	internal MetadataReader? GetPdbReaderOfMethod(int methodToken) =>
+		_updatedMethodDebugInfo.TryGetValue(methodToken, out var updated) ? updated.Reader : _pdbMetadataReader;
 
 	private bool TryGetMethodDebugInformation(int methodToken, out MetadataReader reader, out MethodDebugInformation debugInfo)
 	{
