@@ -41,6 +41,8 @@ public class DebugAdapter : IDapRequestHandler
 	private int? _lastAttachProcessId;
 	private string? _lastAttachDebuggerLibraryDirectory;
 	private RemoteAttachInfo? _lastRemoteAttachInfo;
+	// The client attached to a program that is not its own: losing the client must leave it running.
+	private volatile bool _detachOnClientLoss;
 	private bool _enableEditAndContinue;
 	private bool _decompileExternalCode = true;
 	private bool _suppressJitOptimization;
@@ -94,7 +96,7 @@ public class DebugAdapter : IDapRequestHandler
 		try
 		{
 			// No-op if a disconnect request was already handled - Disconnect only disposes once
-			_debugger.Disconnect(true);
+			_debugger.Disconnect(terminateDebuggee: !_detachOnClientLoss);
 		}
 		catch { /* */ }
 	}
@@ -704,6 +706,9 @@ public class DebugAdapter : IDapRequestHandler
 			var resumeThreadId = GetConfigValue<int?>(config, "resumeThreadId");
 			if (resumeThreadId is not null && !OperatingSystem.IsWindows())
 				return new DapError("Failed to attach: resumeThreadId is supported on Windows only");
+			// By default a lost client takes the program with it, as many clients attach to a program they started themselves.
+			// It has to be turned off for process 1 of a container: that cannot be killed from inside, so it would stay frozen.
+			_detachOnClientLoss = GetConfigValue<bool?>(config, "detachOnClientLoss") ?? false;
 			_lastLaunchInfo = null;
 			_lastJustMyCode = justMyCode;
 			_lastAttachProcessId = remoteAttachInfo is null ? processId.Value : null;
