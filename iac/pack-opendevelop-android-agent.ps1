@@ -70,7 +70,8 @@ $scratch = Join-Path ([IO.Path]::GetTempPath()) ('sharpdbg-android-agent-' + [gu
 $originalDirectory = Get-Location
 try {
     New-Item -ItemType Directory -Path (Join-Path $scratch 'src') -Force | Out-Null
-    foreach ($project in @('SharpDbg.AndroidAgent', 'SharpDbg.Application', 'SharpDbg.Infrastructure', 'SharpDbg.DapProtocol')) {
+    # ICorDebugSharp.Net10 is only restored, with SharpDbg.Infrastructure's .NET 10 target, not built
+    foreach ($project in @('SharpDbg.AndroidAgent', 'SharpDbg.Application', 'SharpDbg.Infrastructure', 'SharpDbg.DapProtocol', 'ICorDebugSharp.Net10')) {
         $projectRoot = Join-Path (Join-Path $root 'src') $project
         $destination = Join-Path (Join-Path $scratch 'src') $project
         Get-ChildItem -LiteralPath $projectRoot -File -Recurse | Where-Object {

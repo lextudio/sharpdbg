@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
-		<TargetFramework>net11.0</TargetFramework>
+		<TargetFrameworks>net11.0;net10.0</TargetFrameworks>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
 		<LangVersion>preview</LangVersion>
@@ -12,5 +12,12 @@
 	<ItemGroup>
 		<None Include="debugAdapterProtocol.json" />
 	</ItemGroup>
+
+  <!-- The debug adapter runs on .NET 10 too, so that it can be mounted into a container that has nothing newer -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <Compile Include="..\Net10CompilerAttributes.cs" Link="Net10CompilerAttributes.cs" />
+    <!-- That of .NET 10 cannot use a JsonObject as extension data -->
+    <PackageReference Include="System.Text.Json" Version="11.0.1" />
+  </ItemGroup>
 
 </Project>

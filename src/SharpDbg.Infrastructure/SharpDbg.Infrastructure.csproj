@@ -1,7 +1,9 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net11.0</TargetFramework>
+    <TargetFrameworks>net11.0;net10.0</TargetFrameworks>
+    <!-- Closed classes and unions, which the .NET 10 target does not switch on -->
+    <LangVersion>15</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -21,13 +23,20 @@
 	  <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
 	</PackageReference>
     <PackageReference Include="Ardalis.GuardClauses" Version="5.0.0" />
-	<PackageReference Include="ICorDebugSharp" Version="0.1.10" />
+	<PackageReference Include="ICorDebugSharp" Version="0.1.10" Condition="'$(TargetFramework)' != 'net10.0'" />
 	<PackageReference Include="ICSharpCode.Decompiler" Version="11.3.0.10298" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
 	<PackageReference Include="MP.Microsoft.CodeAnalysis.CSharp.ExpressionEvaluator.ExpressionCompiler" Version="5.12.0" />
     <PackageReference Include="Microsoft.Diagnostics.NETCore.Client" Version="0.2.750501" />
     <PackageReference Include="NeoSmart.AsyncLock" Version="3.2.1" />
     <PackageReference Include="ZLinq" Version="1.6.1" />
+  </ItemGroup>
+
+  <!-- The debug adapter runs on .NET 10 too, so that it can be mounted into a container that has nothing newer -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <Compile Include="..\Net10CompilerAttributes.cs" Link="Net10CompilerAttributes.cs" />
+    <!-- The package is for .NET 11 only -->
+    <ProjectReference Include="..\ICorDebugSharp.Net10\ICorDebugSharp.Net10.csproj" />
   </ItemGroup>
 
 </Project>

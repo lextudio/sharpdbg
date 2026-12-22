@@ -2,7 +2,7 @@
 
   <!-- Roslyn's VB expression compiler, which has no package. See README.md -->
   <PropertyGroup>
-    <TargetFramework>net11.0</TargetFramework>
+    <TargetFrameworks>net11.0;net10.0</TargetFrameworks>
     <!-- The compiler's assemblies give this name with this key access to their internals. The key is the public one, so nothing is really signed -->
     <AssemblyName>Microsoft.CodeAnalysis.VisualBasic.ExpressionEvaluator.ExpressionCompiler</AssemblyName>
     <SignAssembly>true</SignAssembly>

@@ -8,6 +8,8 @@
 # closure next to the add-in and launches it out of process, resolving everything through
 # SharpDbg.Cli.deps.json from that folder. So the publish output goes in whole, under lib/net11.0,
 # and the consumer copies it with ExcludeAssets="all" + GeneratePathProperty.
+# The folder is only where the consumer looks: the program itself targets .NET 10 and rolls forward,
+# so that OpenDevelop can also run it inside a container with .NET 10.
 #
 # Usage:
 #   ./iac/pack-opendevelop-cli.ps1 -Version 1.0.0-lextudio.local

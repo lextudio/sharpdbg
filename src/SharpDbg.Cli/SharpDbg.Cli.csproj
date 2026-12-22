@@ -2,7 +2,10 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net11.0</TargetFramework>
+    <!-- Not newer than what a container with a supported runtime has. RollForward runs it on a later one, such as OpenDevelop's -->
+    <TargetFramework>net10.0</TargetFramework>
+    <!-- Closed classes and unions, which the .NET 10 target does not switch on -->
+    <LangVersion>15</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
 	<PackAsTool>true</PackAsTool>

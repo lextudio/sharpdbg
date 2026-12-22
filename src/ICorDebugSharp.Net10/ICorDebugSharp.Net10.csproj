@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- ICorDebugSharp for .NET 10. Its package has been for .NET 11 only since 0.1.9, although its source is not. The submodule must be at
+       the commit of the package version that SharpDbg.Infrastructure references for .NET 11 (the nuspec names it) -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>ICorDebugSharp</AssemblyName>
+    <!-- Not the assembly's name: restore would take this project for the package of that name -->
+    <PackageId>ICorDebugSharp.Net10</PackageId>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>ICorDebugSharp</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NoWarn>$(NoWarn);1591</NoWarn>
+    <Version>0.1.10</Version>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <SourceRootDirectory>$(MSBuildThisFileDirectory)..\..\externals\ICorDebugSharp\src\ICorDebugSharp\</SourceRootDirectory>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="$(SourceRootDirectory)**\*.cs" Exclude="$(SourceRootDirectory)bin\**;$(SourceRootDirectory)obj\**;$(SourceRootDirectory)GeneratedMetadata\DbgShimNative.cs" LinkBase="ICorDebugSharp" />
+  </ItemGroup>
+
+  <Target Name="CheckSubmodule" BeforeTargets="CoreCompile">
+    <Error Condition="!Exists('$(SourceRootDirectory)ICorDebugSharp.csproj')" Text="The submodule externals/ICorDebugSharp is empty. Run: git submodule update --init" />
+  </Target>
+
+</Project>

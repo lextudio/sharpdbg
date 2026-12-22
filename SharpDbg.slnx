@@ -28,6 +28,7 @@
     <File Path="THIRD-PARTY-NOTICES.txt" />
   </Folder>
   <Folder Name="/src/">
+    <Project Path="src/ICorDebugSharp.Net10/ICorDebugSharp.Net10.csproj" />
     <Project Path="src/Microsoft.CodeAnalysis.VisualBasic.ExpressionCompiler/Microsoft.CodeAnalysis.VisualBasic.ExpressionCompiler.vbproj" />
     <Project Path="src/SharpDbg.Application/SharpDbg.Application.csproj" />
     <Project Path="src/SharpDbg.Cli/SharpDbg.Cli.csproj" />

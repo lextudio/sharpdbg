@@ -67,7 +67,7 @@ SharpDbg is organized into three main components:
 ## Building From Source
 
 1. Ensure .NET 11 SDK is installed
-2. git clone
+2. git clone --recurse-submodules
 3. `dotnet build`
 4. Done!
 
