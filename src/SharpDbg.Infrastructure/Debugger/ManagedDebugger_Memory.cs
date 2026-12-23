@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Globalization;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -94,7 +95,10 @@ public partial class ManagedDebugger
 		_ => []
 	};
 
-	/// <summary>The general-purpose registers as they are in the frame. The runtime knows fewer for a caller than for the top frame</summary>
+	/// <summary>
+	/// The registers as they are in the frame: the general-purpose ones, and for the top frame the floating point and vector ones.
+	/// The runtime knows fewer for a caller than for the top frame
+	/// </summary>
 	private void AddRegisters(List<VariableInfo> result, ThreadId threadId, FrameStackDepth stackDepth)
 	{
 		if (GetFrameForThreadIdAndStackDepth(threadId, stackDepth) is not ICorDebugNativeFrame frame) return;
@@ -117,5 +121,39 @@ public partial class ManagedDebugger
 				MemoryReference = value is 0 ? null : "0x" + value.ToString("X", CultureInfo.InvariantCulture)
 			});
 		}
+		// The instruction and the stack pointer are the first two on every architecture
+		if (stackDepth.Value is 0 && (mask & 0b11) is 0b11) AddVectorRegisters(result, GetThread(threadId), values[1]);
+	}
+
+	/// <summary>
+	/// A register set has no more than 64 bits of a register, so these come from the context of the walk's first frame. A walk that
+	/// starts elsewhere, in native code, has the values of that code and not those of <paramref name="stackPointer"/>'s frame
+	/// </summary>
+	private static void AddVectorRegisters(List<VariableInfo> result, ICorDebugThread thread, ulong stackPointer)
+	{
+		// Where the registers are in the context that these flags (control, integer and floating point) ask for
+		var (flags, prefix, count, vectors, controls) = RuntimeInformation.ProcessArchitecture switch
+		{
+			Architecture.X64 => (0x0010000Bu, "XMM", 16, 0x1A0, new[] { ("MXCSR", 0x34) }),
+			Architecture.Arm64 => (0x00400007u, "V", 32, 0x110, [("FPCR", 0x310), ("FPSR", 0x314)]),
+			_ => default
+		};
+		if (count is 0 || thread.TryCreateStackWalk(out var walk) is not Cor.S_OK) return;
+		var top = new ulong[1];
+		if (walk.TryGetFrame(out var frame) is not Cor.S_OK || frame is not ICorDebugNativeFrame native
+			|| native.RegisterSet.TryGetRegisters(1UL << 1, 1, top) is not Cor.S_OK || top[0] != stackPointer) return;
+		// Larger than any context: the runtime fills what the flags ask for
+		var context = new byte[4096];
+		if (walk.TryGetContext(flags, (uint)context.Length, out _, context) is not Cor.S_OK) return;
+		for (var register = 0; register < count; register++)
+		{
+			Add(prefix + register, BinaryPrimitives.ReadUInt128LittleEndian(context.AsSpan(vectors + register * 16)).ToString("X32", CultureInfo.InvariantCulture));
+		}
+		foreach (var (name, offset) in controls)
+		{
+			Add(name, BinaryPrimitives.ReadUInt32LittleEndian(context.AsSpan(offset)).ToString("X8", CultureInfo.InvariantCulture));
+		}
+
+		void Add(string name, string digits) => result.Add(new VariableInfo { Name = name, Value = "0x" + digits, Type = null, VariablesReference = 0 });
 	}
 }
