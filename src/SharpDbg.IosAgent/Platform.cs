@@ -1,3 +1,5 @@
+using System.Net;
+
 /// <summary>The iOS side of the debug agent (see SharpDbg.DeviceAgent).</summary>
 internal static class Platform
 {
@@ -18,6 +20,15 @@ internal static class Platform
 
 	internal static string[] LibraryPaths(string library) =>
 		[$"@executable_path/{library}.dylib", $"@executable_path/Frameworks/{library}.dylib", $"@executable_path/Frameworks/{library}.framework/{library}"];
+
+	/// <summary>
+	/// The loopback address, which a USB cable reaches. Without a cable the host passes the device's address in the encrypted tunnel that
+	/// CoreDevice keeps between a Mac and a device paired with it; that address is always a unique local one, so no other is accepted.
+	/// </summary>
+	internal static IPAddress ListenAddress =>
+		Environment.GetEnvironmentVariable("OD_IOS_DEBUG_ADDRESS") is not { Length: > 0 } text ? IPAddress.Loopback
+		: IPAddress.TryParse(text, out var address) && address.IsIPv6UniqueLocal ? address
+		: throw new InvalidOperationException("OD_IOS_DEBUG_ADDRESS is not the address of a CoreDevice tunnel.");
 
 	/// <summary>The host passes them in the environment when it launches the app.</summary>
 	internal static (string? Port, string? Token, string? Modules) ReadSettings() =>

@@ -6,7 +6,7 @@ using ICorDebugSharp;
 
 /// <summary>
 /// The debug agent inside an app on a device or emulator. The runtime loads it as a profiler, so it runs before any managed code of the app;
-/// it then serves one DAP session on a loopback port, which the host reaches through the platform's own tunnel (adb or usbmuxd).
+/// it then serves one DAP session on a port that only the host reaches, through the platform's own tunnel (adb, usbmuxd or CoreDevice).
 /// Each platform's agent project compiles this folder and adds a Platform class: its settings, its log and where its libraries are.
 /// </summary>
 internal static unsafe class Agent
@@ -41,8 +41,8 @@ internal static unsafe class Agent
 		TcpListener? listener = null;
 		try
 		{
-			// The platform's tunnel connects from the device itself; nothing on its network can reach the port
-			listener = new TcpListener(IPAddress.Loopback, port);
+			// Nothing on the device's network can reach this address: see Platform.ListenAddress
+			listener = new TcpListener(Platform.ListenAddress, port);
 			listener.Start();
 			Platform.Log(4, "listening on " + port);
 			using var client = listener.AcceptTcpClient();

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Runtime.InteropServices;
 
 /// <summary>The Android side of the debug agent (see SharpDbg.DeviceAgent).</summary>
@@ -17,6 +18,9 @@ internal static class Platform
 	internal static void Log(int priority, string message) => __android_log_write(priority, "SharpDbg", message);
 
 	internal static string[] LibraryPaths(string library) => [library + ".so"];
+
+	/// <summary>adb connects from the device itself.</summary>
+	internal static IPAddress ListenAddress => IPAddress.Loopback;
 
 	/// <summary>The host writes them to a file in the app's own folder, which no other app can read.</summary>
 	internal static (string? Port, string? Token, string? Modules) ReadSettings()
