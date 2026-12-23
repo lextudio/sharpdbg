@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using AwesomeAssertions.Execution;
+using Microsoft.Diagnostics.NETCore.Client;
 using SharpDbg.Application.Protocol;
 using SharpDbg.Cli.Tests.Helpers;
 using SharpDbg.DapProtocol;
@@ -104,6 +105,23 @@ public class DumpTests(ITestOutputHelper testOutputHelper)
 	}
 
 	[Fact]
+	public async Task ADumpWithoutAnException_StopsAtTheMainThread()
+	{
+		using var directory = new TemporaryDirectory();
+		var dump = await SaveAsync(directory.Path);
+		var (host, adapter) = TestHelper.GetLaunchDebugProtocolHostInProc(testOutputHelper);
+		using var _1 = adapter;
+		using var _2 = host;
+		var stopped = await OpenAsync(host, new JsonObject { ["dumpPath"] = dump });
+
+		stopped.Reason.Should().Be(StoppedEvent.ReasonValue.Pause);
+		var frames = host.SendRequestSync(new StackTraceArguments { ThreadId = stopped.ThreadId!.Value }).StackFrames;
+		foreach (var frame in frames) testOutputHelper.WriteLine($"{frame.Name} {frame.Source?.Path}:{frame.Line}");
+		frames.Select(frame => frame.Name).Should().Contain(name => name.Contains("CrashClass.WaitForDump")).And.Contain(name => name.Contains("Program.Main"));
+		host.SendRequestSync(new ThreadsArguments()).Threads.Single(thread => thread.Id == stopped.ThreadId).Name.Should().Be("Main Thread");
+	}
+
+	[Fact]
 	public async Task AFileThatIsNoDump_EndsTheSession_WithAMessage()
 	{
 		var (host, adapter) = TestHelper.GetLaunchDebugProtocolHostInProc(testOutputHelper);
@@ -136,6 +154,23 @@ public class DumpTests(ITestOutputHelper testOutputHelper)
 		await process.WaitForExitAsync();
 		File.Exists(path).Should().BeTrue(string.Concat(output));
 		return (path, process.Id);
+	}
+
+	/// A dump of a program that runs, as the IDE saves one
+	private static async Task<string> SaveAsync(string directory)
+	{
+		var path = Path.Combine(directory, "running.dmp");
+		using var process = Process.Start(new ProcessStartInfo("dotnet", [Path.Combine(DebuggeeDirectory, "DebuggableConsoleApp.dll"), "wait"]) { RedirectStandardOutput = true })!;
+		try
+		{
+			while (await process.StandardOutput.ReadLineAsync(TestContext.Current.CancellationToken) is { } line && line is not "waiting") { }
+			await new DiagnosticsClient(process.Id).WriteDumpAsync(DumpType.WithHeap, path, logDumpGeneration: false, TestContext.Current.CancellationToken);
+		}
+		finally
+		{
+			process.Kill();
+		}
+		return path;
 	}
 
 	private sealed class TemporaryDirectory : IDisposable

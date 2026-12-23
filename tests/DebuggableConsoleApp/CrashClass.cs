@@ -25,6 +25,15 @@ public static class CrashClass
 
 	private static void Wait() => Thread.Sleep(Timeout.Infinite);
 
+	/// Waits, for a dump of a program that did not fail
+	public static void WaitForDump()
+	{
+		var worker = new Thread(Wait) { Name = "Worker", IsBackground = true };
+		worker.Start();
+		Console.WriteLine("waiting");
+		worker.Join();
+	}
+
 	[DebuggerDisplay("Order {Id}")]
 	private sealed class Order
 	{

@@ -53,8 +53,6 @@ public partial class ManagedDebugger
 			{
 				var id = thread.Id;
 				_threads[id] = new ThreadInfo(thread);
-				// The oldest thread on Linux and macOS, where ids grow. Windows' ids say nothing: there the runtime's first is taken
-				if (_mainThreadId is null || (OperatingSystem.IsWindows() is false && id < _mainThreadId)) _mainThreadId = id;
 				if (crashedThreadId is null && thread.TryGetCurrentException(out var exception) is Cor.S_OK && exception is not null)
 				{
 					crashedThreadId = id;
@@ -62,9 +60,12 @@ public partial class ManagedDebugger
 				}
 				OnThreadStarted?.Invoke(id);
 			}
+			if (_threads.Count is 0) throw new InvalidOperationException("The dump has no managed threads.");
+			var shownThreadId = FindThreadToShow();
+			// The oldest thread on Linux and macOS, where ids grow. Windows' ids say nothing
+			_mainThreadId = OperatingSystem.IsWindows() ? shownThreadId : _threads.Keys.Min();
 			SendAllBreakpointEvents();
-			if ((crashedThreadId ?? _mainThreadId) is not { } stoppedThreadId) throw new InvalidOperationException("The dump has no managed threads.");
-			ReportStop(stoppedThreadId, crashedThreadId is null ? "pause" : "exception");
+			ReportStop(crashedThreadId ?? shownThreadId, crashedThreadId is null ? "pause" : "exception");
 		}
 		catch (Exception ex)
 		{
@@ -75,6 +76,26 @@ public partial class ManagedDebugger
 			_session = SessionState.Ended.Instance;
 			OnTerminated?.Invoke();
 		}
+	}
+
+	/// <summary>
+	/// The thread to stop at in a dump without an exception: the one that began in the program's own code, as only the main thread
+	/// does (others begin in the core library, and what .NET 11 has below Main is hidden), or else the first that runs managed code.
+	/// The runtime lists its threads in no useful order, and its own, such as the finalizer's, often have nothing to show.
+	/// </summary>
+	private int FindThreadToShow()
+	{
+		int? withCode = null;
+		foreach (var (id, info) in _threads.OrderBy(thread => thread.Key))
+		{
+			ICorDebugILFrame? outermost = null;
+			try { outermost = EnumerateFramesForThread(info.Thread).OfType<ICorDebugILFrame>().LastOrDefault(frame => IsHiddenRuntimeFrame(frame) is false); }
+			catch (Exception ex) { _logger?.Invoke($"The stack of thread {id} could not be read: {ex.Message}"); }
+			if (outermost is null) continue;
+			if (IsUserCodeFrame(outermost)) return id;
+			withCode ??= id;
+		}
+		return withCode ?? _threads.Keys.Min();
 	}
 
 	/// <summary>
