@@ -38,6 +38,8 @@ internal sealed class DeviceDapServer : IDapRequestHandler
         debugger.OnThreadExited += thread => Event("thread", new JsonObject { ["threadId"] = thread, ["reason"] = "exited" });
         debugger.OnTerminated += () => Event("terminated", new JsonObject());
         debugger.OnExited += code => Event("exited", new JsonObject { ["exitCode"] = code ?? 0 });
+        debugger.OnLogpointOutput += output => Event("output", new JsonObject { ["category"] = "console", ["output"] = output });
+        debugger.OnImportantOutput += output => Event("output", new JsonObject { ["category"] = "important", ["output"] = output });
         debugger.OnOutput += (output, error) => Event("output", new JsonObject { ["category"] = error ? "stderr" : "stdout", ["output"] = output });
     }
 
@@ -95,9 +97,15 @@ internal sealed class DeviceDapServer : IDapRequestHandler
             using var document = JsonDocument.Parse(body.ToJsonString());
             return DapResponse.Success(document.RootElement.Clone());
         }
+        catch (NotSupportedException ex)
+        {
+            Platform.Log(4, ex.Message);
+            return DapResponse.Failure(new DapError(ex.Message));
+        }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Platform.Log(6, "DAP request failed: " + command + " " + ex);
+            // The log of an iOS app is its console, which the IDE shows: no stack trace for a thread without an exception.
+            Platform.Log(6, "DAP request failed: " + command + " " + (command == "exceptionInfo" ? ex.Message : ex));
             return DapResponse.Failure(new DapError(ex.Message));
         }
     }
@@ -109,6 +117,10 @@ internal sealed class DeviceDapServer : IDapRequestHandler
         SupportsHitConditionalBreakpoints = true,
         SupportsFunctionBreakpoints = true,
         SupportsLogPoints = true,
+        SupportsExceptionInfoRequest = true,
+        SupportsBreakpointLocationsRequest = true,
+        // Not of the specification: "filter", "key" and "waitFor" of a source breakpoint
+        AdditionalProperties = new() { ["supportsBreakpointRules"] = true },
         ExceptionBreakpointFilters = [
             new ExceptionBreakpointsFilter { Filter = "all", Label = "All exceptions" },
             new ExceptionBreakpointsFilter { Filter = "user-unhandled", Label = "User-unhandled exceptions" },
@@ -139,8 +151,13 @@ internal sealed class DeviceDapServer : IDapRequestHandler
                 case "configurationDone": await debugger.ConfigurationDone(); return new();
                 case "setBreakpoints":
                     var path = (string?)args["source"]?["path"] ?? throw new InvalidOperationException("Missing source path.");
-                    var bps = (args["breakpoints"] as JsonArray ?? new()).Select(n => new SharpDbgBreakpointRequest(InLine((int?)n?["line"] ?? 0), (string?)n?["condition"], (string?)n?["hitCondition"], n?["column"] is null ? null : InColumn((int)n["column"]!))).ToArray();
+                    var bps = (args["breakpoints"] as JsonArray ?? new()).Select(n => new SharpDbgBreakpointRequest(InLine((int?)n?["line"] ?? 0), (string?)n?["condition"], (string?)n?["hitCondition"], n?["column"] is null ? null : InColumn((int)n["column"]!), (string?)n?["logMessage"], Filter: (string?)n?["filter"], Key: (string?)n?["key"], WaitFor: (string?)n?["waitFor"])).ToArray();
                     return new JsonObject { ["breakpoints"] = new JsonArray(debugger.SetBreakpoints(path, bps).Select(bp => (JsonNode?)Breakpoint(bp, null)).ToArray()) };
+                case "breakpointLocations":
+                    var file = (string?)args["source"]?["path"] ?? throw new InvalidOperationException("Missing source path.");
+                    var locations = debugger.GetBreakpointLocations(file, InLine(RequiredInt(args, "line")), args["column"] is null ? null : InColumn((int)args["column"]!), args["endLine"] is null ? null : InLine((int)args["endLine"]!), args["endColumn"] is null ? null : InColumn((int)args["endColumn"]!));
+                    return new JsonObject { ["breakpoints"] = new JsonArray(locations.Select(l => (JsonNode?)new JsonObject { ["line"] = OutLine(l.Line), ["column"] = OutColumn(l.Column), ["endLine"] = OutLine(l.EndLine), ["endColumn"] = OutColumn(l.EndColumn) }).ToArray()) };
+                case "exceptionInfo": return ExceptionBody(await debugger.ExceptionInfo(new ThreadId(RequiredInt(args, "threadId"))));
                 case "setFunctionBreakpoints":
                     var funcs = (args["breakpoints"] as JsonArray ?? new()).Select(n => new SharpDbgFunctionBreakpointRequest((string?)n?["name"] ?? "", (string?)n?["condition"], (string?)n?["hitCondition"])).ToArray();
                     return new JsonObject { ["breakpoints"] = new JsonArray(debugger.SetFunctionBreakpoints(funcs).Select(bp => (JsonNode?)Breakpoint(bp, null)).ToArray()) };
@@ -183,6 +200,38 @@ internal sealed class DeviceDapServer : IDapRequestHandler
         : new() { ["id"] = bp.Id, ["verified"] = bp.Verified, ["message"] = hitMessage ?? bp.Message };
     JsonObject Frame(StackFrameInfo f) => new() { ["id"] = f.Id, ["name"] = f.Name, ["line"] = OutLine(f.Line), ["column"] = OutColumn(f.Column), ["source"] = f.Source is null ? null : Source(f.Source), ["isResolved"] = f.IsResolved, ["instructionPointerReference"] = f.InstructionPointerReference };
     static JsonObject Variable(VariableInfo v) => new() { ["name"] = v.Name, ["evaluateName"] = v.Name, ["value"] = v.Value, ["type"] = v.Type, ["variablesReference"] = v.VariablesReference, ["memoryReference"] = v.MemoryReference };
+    static JsonObject ExceptionBody(ExceptionInfo info)
+    {
+        var body = new JsonObject
+        {
+            ["exceptionId"] = info.ExceptionId,
+            ["description"] = info.Description,
+            ["breakMode"] = info.BreakMode switch
+            {
+                SharpDbgExceptionBreakMode.Never => "never",
+                SharpDbgExceptionBreakMode.Always => "always",
+                SharpDbgExceptionBreakMode.Unhandled => "unhandled",
+                SharpDbgExceptionBreakMode.UserUnhandled => "userUnhandled",
+                _ => "unknown"
+            },
+            ["details"] = ExceptionDetails(info.Details)
+        };
+        if (info.Code != 0) body["code"] = info.Code;
+        return body;
+    }
+    static JsonObject ExceptionDetails(ExceptionInfo.ExceptionDetails details)
+    {
+        var body = new JsonObject
+        {
+            ["message"] = details.Message, ["typeName"] = details.TypeName, ["fullTypeName"] = details.FullTypeName,
+            ["evaluateName"] = details.EvaluateName, ["stackTrace"] = details.StackTrace
+        };
+        if (details.InnerException.Count > 0) body["innerException"] = new JsonArray(details.InnerException.Select(inner => (JsonNode?)ExceptionDetails(inner)).ToArray());
+        if (details.FormattedDescription is not null) body["formattedDescription"] = details.FormattedDescription;
+        if (details.HResult != 0) body["hresult"] = details.HResult;
+        if (details.Source is not null) body["source"] = details.Source;
+        return body;
+    }
     void Event(string name, JsonObject body)
     {
         using var document = JsonDocument.Parse(body.ToJsonString());

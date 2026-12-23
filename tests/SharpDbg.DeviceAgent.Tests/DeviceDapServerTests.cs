@@ -117,6 +117,44 @@ public sealed class DeviceDapServerTests
         await running.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
+    [Fact]
+    public async Task ABreakpointWithAMessageLogs_AndTheOtherRequestsOfTheIdeAreKnown()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, ((IPEndPoint)listener.LocalEndpoint).Port);
+        using var accepted = await listener.AcceptTcpClientAsync();
+        using var stream = client.GetStream();
+        var server = new DeviceDapServer(accepted.GetStream(), "secret", Path.GetTempPath(), () => throw new InvalidOperationException("not attached"), () => { });
+        Task running = server.RunAsync();
+        var initialize = await Request(stream, 1, "initialize", new JsonObject());
+        Assert.True((bool?)initialize["body"]!["supportsExceptionInfoRequest"]);
+        Assert.True((bool?)initialize["body"]!["supportsBreakpointLocationsRequest"]);
+        Assert.True((bool?)(await Request(stream, 2, "attach", new JsonObject { ["sessionToken"] = "secret" }))["success"]);
+        string path = Path.Combine(Path.GetTempPath(), "LogCheck.cs");
+        var response = await Request(stream, 3, "setBreakpoints", new JsonObject {
+            ["source"] = new JsonObject { ["path"] = path },
+            ["breakpoints"] = new JsonArray(new JsonObject { ["line"] = 5, ["logMessage"] = "count is {count}" }, new JsonObject { ["line"] = 6, ["waitFor"] = "first" }) });
+        Assert.True((bool?)response["success"]);
+        const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+        var debugger = (SharpDbg.Infrastructure.Debugger.ManagedDebugger)typeof(DeviceDapServer).GetField("debugger", Private)!.GetValue(server)!;
+        var manager = (SharpDbg.Infrastructure.Debugger.Breakpoints.BreakpointManager)debugger.GetType().GetField("_breakpointManager", Private)!.GetValue(debugger)!;
+        var breakpoints = manager.GetAllBreakpoints().OrderBy(b => b.Id).ToArray();
+        Assert.Equal("count is {count}", Assert.IsType<SharpDbg.Infrastructure.Debugger.Breakpoints.BreakpointAction.Log>(breakpoints[0].Action).Message);
+        Assert.IsType<SharpDbg.Infrastructure.Debugger.Breakpoints.BreakpointAction.Stop>(breakpoints[1].Action);
+        Assert.Equal("first", breakpoints[1].WaitFor);
+
+        var locations = await Request(stream, 4, "breakpointLocations", new JsonObject { ["source"] = new JsonObject { ["path"] = path }, ["line"] = 5 });
+        Assert.True((bool?)locations["success"], locations.ToJsonString());
+        Assert.Empty(locations["body"]!["breakpoints"]!.AsArray());
+        var unknown = await Request(stream, 5, "exceptionInfo", new JsonObject { ["threadId"] = 1 });
+        Assert.False((bool?)unknown["success"]);
+        Assert.DoesNotContain("not supported", (string?)unknown["message"]);
+        client.Close();
+        await running.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
     static async Task<JsonObject> Request(Stream stream, int sequence, string command, JsonObject? args, List<JsonObject>? events = null)
     {
         var message = new JsonObject { ["type"] = "request", ["seq"] = sequence, ["command"] = command };
