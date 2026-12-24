@@ -540,8 +540,11 @@ public partial class ManagedDebugger
 			// appended after all physical frames, once enumeration reaches past them.
 			var framesForSyntheticAsyncFrames = new List<(int physicalDepth, ICorDebugFrame frame)>();
 			var threadId = new ThreadId(threadIdInt);
+			ICorDebugFrame? next = null;
 			foreach (var (physicalDepth, frame) in EnumerateFramesForThread(thread).AsValueEnumerable().Index())
 			{
+				var above = next;
+				next = frame;
 				framesForSyntheticAsyncFrames.Add((physicalDepth, frame));
 				Volatile.Write(ref phase, $"enumerating physical frames (at depth {physicalDepth})");
 				if (IsHiddenRuntimeFrame(frame)) continue;
@@ -549,7 +552,7 @@ public partial class ManagedDebugger
 				if (index >= startFrame)
 				{
 					var frameId = _frameReferenceManager.GetOrCreateFrameId(threadId, new FrameStackDepth(physicalDepth));
-					result.Add(CreateStackFrameInfo(frameId, frame, false));
+					result.Add(CreateStackFrameInfo(frameId, frame, above, false));
 				}
 				index++;
 			}
@@ -619,10 +622,11 @@ public partial class ManagedDebugger
 		var frame = GetFrameForThreadIdAndStackDepth(frameInfo.threadId, frameInfo.frameStackDepth);
 		if (frame is not ICorDebugILFrame) throw new InvalidOperationException($"Stack frame '{frameId}' cannot be resolved because it is not an IL frame.");
 
-		return CreateStackFrameInfo(frameId, frame, true);
+		var above = frameInfo.frameStackDepth.Value is 0 ? null : GetFrameForThreadIdAndStackDepth(frameInfo.threadId, new FrameStackDepth(frameInfo.frameStackDepth.Value - 1));
+		return CreateStackFrameInfo(frameId, frame, above, true);
 	}
 
-	private StackFrameInfo CreateStackFrameInfo(int frameId, ICorDebugFrame frame, bool decompileIfNeeded)
+	private StackFrameInfo CreateStackFrameInfo(int frameId, ICorDebugFrame frame, ICorDebugFrame? above, bool decompileIfNeeded)
 	{
 		var stackFrameInfo = new StackFrameInfo
 		{
@@ -654,7 +658,7 @@ public partial class ManagedDebugger
 			stackFrameInfo.MethodToken = function.Token;
 			stackFrameInfo.IlOffset = ilFrame.IP.pnOffset;
 			stackFrameInfo.InstructionPointerReference = "0x" + function.Token + "+0x" + ilFrame.IP.pnOffset;
-			var sourceInfo = GetSourceInfoAtFrame(ilFrame, decompileIfNeeded);
+			var sourceInfo = GetSourceInfoAtFrame(ilFrame, decompileIfNeeded, above);
 			stackFrameInfo.IsUserCode = module.IsUserCode;
 			stackFrameInfo.IsResolved = module.MetadataReader.HasSymbols;
 			if (sourceInfo is not null)

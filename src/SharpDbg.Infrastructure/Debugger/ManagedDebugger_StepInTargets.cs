@@ -74,8 +74,10 @@ public partial class ManagedDebugger
 	/// <returns>The part's IL range, and whether the frame is at its first instruction. Null if the code has no such map</returns>
 	private static (int Start, int End, bool IsAtStart)? GetMappedILRange(ICorDebugILFrame frame, bool isCaller)
 	{
-		if (((ICorDebugNativeFrame)frame).TryGetIP(out var nativeOffset) is not Cor.S_OK) return null;
-		if (frame.Function.TryGetNativeCode(out var code) is not Cor.S_OK || code is null) return null;
+		if (frame is not ICorDebugNativeFrame nativeFrame || nativeFrame.TryGetIP(out var nativeOffset) is not Cor.S_OK) return null;
+		// The function's own code can be another than the frame runs, such as that of another tier or instantiation
+		var code = GetNativeCode(frame);
+		if (code is null && frame.Function.TryGetNativeCode(out code) is not Cor.S_OK || code is null) return null;
 		if (code.TryGetILToNativeMapping(0, out var count, null!) < 0 || count is 0) return null;
 		var map = new COR_DEBUG_IL_TO_NATIVE_MAP[count];
 		Marshal.ThrowExceptionForHR(code.TryGetILToNativeMapping(count, out _, map));

@@ -33,7 +33,7 @@ public partial class ManagedDebugger
 		// Each read of LocalVariables enumerates them again, wrapping each value anew
 		var localVariables = corDebugIlFrame.LocalVariables;
 		if (localVariables.Length is 0) return;
-		var currentIlOffset = corDebugIlFrame.IP.pnOffset;
+		var currentIlOffset = frame is null ? GetStatementOffset(corDebugIlFrame, threadId, stackDepth) : corDebugIlFrame.IP.pnOffset;
 		foreach (var (index, localVariableCorDebugValue) in localVariables.Index())
 		{
 			var localVariableName = module.MetadataReader.GetLocalVariableName(corDebugFunction.Token, index, currentIlOffset);
@@ -104,7 +104,8 @@ public partial class ManagedDebugger
 		if (arguments.Length is 0) return null;
 		var metadataImport = module.Module.GetMetaDataInterface<IMetaDataImport>();
 		// Before any value is read: that can run code in the debuggee, e.g. for a DebuggerDisplay, after which the frame is no longer usable
-		var hoistedArgumentNames = GetNamesHoistedIntoFrameClosures(module, corDebugFunction, corDebugIlFrame);
+		var hoistedArgumentNames = GetNamesHoistedIntoFrameClosures(module, corDebugFunction, corDebugIlFrame,
+			frame is null ? GetStatementOffset(corDebugIlFrame, threadId, stackDepth) : corDebugIlFrame.IP.pnOffset);
 
 		// localsScope.Frame.Arguments includes the implicit "this" parameter for instance methods,
 		// but GetParamForMethodIndex does NOT include it - it is named by convention
@@ -180,10 +181,9 @@ public partial class ManagedDebugger
 
 	/// The field names of the closure classes created in this frame, i.e. held in its in-scope locals. Closures reached
 	/// through 'this' or a parent link belong to an enclosing scope, so a parameter of the same name there is shadowed, not hoisted
-	private static HashSet<string> GetNamesHoistedIntoFrameClosures(ModuleInfo module, ICorDebugFunction corDebugFunction, ICorDebugILFrame corDebugIlFrame)
+	private static HashSet<string> GetNamesHoistedIntoFrameClosures(ModuleInfo module, ICorDebugFunction corDebugFunction, ICorDebugILFrame corDebugIlFrame, int currentIlOffset)
 	{
 		var result = new HashSet<string>();
-		var currentIlOffset = corDebugIlFrame.IP.pnOffset;
 		foreach (var (index, localVariableCorDebugValue) in corDebugIlFrame.LocalVariables.Index())
 		{
 			if (module.MetadataReader.GetLocalVariableName(corDebugFunction.Token, index, currentIlOffset) is null) continue;

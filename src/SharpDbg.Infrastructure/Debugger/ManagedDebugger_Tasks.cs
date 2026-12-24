@@ -190,9 +190,13 @@ public partial class ManagedDebugger
 	private (string, int, int)? InnermostLocation(int threadId, Func<ICorDebugILFrame, bool> isTaskFrame)
 	{
 		if (TryGetThread(threadId) is not { } thread) return null;
-		foreach (var frame in EnumerateFramesForThread(thread).OfType<ICorDebugILFrame>())
+		ICorDebugFrame? above = null;
+		foreach (var physicalFrame in EnumerateFramesForThread(thread))
 		{
-			if (GetSourceInfoAtFrame(frame, false) is { } source) return (source.FilePath, source.StartLine, source.StartColumn);
+			var called = above;
+			above = physicalFrame;
+			if (physicalFrame is not ICorDebugILFrame frame) continue;
+			if (GetSourceInfoAtFrame(frame, false, called) is { } source) return (source.FilePath, source.StartLine, source.StartColumn);
 			if (isTaskFrame(frame)) return null;
 		}
 		return null;

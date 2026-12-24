@@ -20,8 +20,50 @@ public class DecompiledSourceInfo
 public record struct AssemblyPathAndMvid(string AssemblyPath, Guid Mvid);
 public partial class ManagedDebugger
 {
+	/// <summary>
+	/// The IL offset that tells which statement a frame is in and which of its locals are in scope. A frame that waits for a call is at the
+	/// address the call returns to. In optimized code nothing has to follow the call in its statement, so that address can already belong to
+	/// the next statement, or lie past the scope of a local: such a frame is looked up at the machine code of the call instead
+	/// </summary>
+	/// <remarks>Only for what is shown. A step, a breakpoint or a remapped frame needs the offset the frame really continues at</remarks>
+	/// <param name="above">The frame physically above, which <paramref name="frame"/> called; null for the top frame</param>
+	private int GetStatementOffset(ICorDebugILFrame frame, ICorDebugFrame? above)
+	{
+		var offset = frame.IP.pnOffset;
+		if (offset <= 0 || IsCalled(above) is false) return offset;
+		// The IL before the offset need not be the call: the compiler can leave out what follows the call, or put it elsewhere, such as a handler
+		return GetOffsetOfCall(frame) ?? offset - 1;
+	}
+
+	/// The IL offset of the part of the method the frame's call is in
+	private int? GetOffsetOfCall(ICorDebugILFrame frame)
+	{
+		try
+		{
+			return GetMappedILRange(frame, isCaller: true)?.Start;
+		}
+		catch (Exception ex)
+		{
+			_logger?.Invoke($"The machine code of the frame's call is not available: {ex.Message}");
+			return null;
+		}
+	}
+
+	internal int GetStatementOffset(ICorDebugILFrame frame, ThreadId threadId, FrameStackDepth stackDepth) =>
+		GetStatementOffset(frame, stackDepth.Value is 0 ? null : GetFrameForThreadIdAndStackDepth(threadId, new FrameStackDepth(stackDepth.Value - 1)));
+
+	/// Whether the frame below <paramref name="frame"/> called it, rather than being interrupted at an exact place, by an evaluation or a fault
+	private static bool IsCalled(ICorDebugFrame? frame) => frame switch
+	{
+		null => false,
+		ICorDebugInternalFrame { FrameType: var type } => type is CorDebugInternalFrameType.STUBFRAME_M2U or CorDebugInternalFrameType.STUBFRAME_INTERNALCALL
+			or CorDebugInternalFrameType.STUBFRAME_CLASS_INIT or CorDebugInternalFrameType.STUBFRAME_JIT_COMPILATION or CorDebugInternalFrameType.STUBFRAME_LIGHTWEIGHT_FUNCTION,
+		_ => IsHiddenRuntimeFrame(frame) is false
+	};
+
 	/// This appears to be 1 based, ie requires no adjustment when returned to the user
-	private SourceInfo? GetSourceInfoAtFrame(ICorDebugFrame frame, bool decompileIfNeeded)
+	/// <param name="above">The frame physically above, when <paramref name="frame"/> is not the top one</param>
+	private SourceInfo? GetSourceInfoAtFrame(ICorDebugFrame frame, bool decompileIfNeeded, ICorDebugFrame? above = null)
 	{
 		if (frame is not ICorDebugILFrame ilFrame)
 			throw new InvalidOperationException("Active frame is not an IL frame");
@@ -35,7 +77,7 @@ public partial class ManagedDebugger
 
 		if (module.MetadataReader.HasSymbols)
 		{
-			var ilOffset = ilFrame.IP.pnOffset;
+			var ilOffset = GetStatementOffset(ilFrame, above);
 			var methodToken = function.Token;
 			var sourceInfo = module.MetadataReader.GetSourceLocationForOffset(methodToken, ilOffset);
 			if (sourceInfo is not null)

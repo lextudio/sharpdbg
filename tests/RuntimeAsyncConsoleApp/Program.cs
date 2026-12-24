@@ -22,6 +22,7 @@ public static class Program
 			AsyncFanOutClass.TestAsync().GetAwaiter().GetResult();
 			AsyncMultipleAwaitsClass.TestAsync().GetAwaiter().GetResult();
 			RuntimeAsyncOptimizedLib.OptimizedIl0CallClass.TestAsync().GetAwaiter().GetResult();
+			RuntimeAsyncOptimizedLib.OptimizedCallsClass.Test();
 			Thread.Sleep(100);
 		}
 	}
