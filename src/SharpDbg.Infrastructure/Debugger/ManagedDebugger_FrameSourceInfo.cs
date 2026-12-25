@@ -30,17 +30,22 @@ public partial class ManagedDebugger
 	private int GetStatementOffset(ICorDebugILFrame frame, ICorDebugFrame? above)
 	{
 		var offset = frame.IP.pnOffset;
-		if (offset <= 0 || IsCalled(above) is false) return offset;
-		// The IL before the offset need not be the call: the compiler can leave out what follows the call, or put it elsewhere, such as a handler
-		return GetOffsetOfCall(frame) ?? offset - 1;
+		if (offset < 0 || IsCalled(above) is false) return offset;
+		return GetOffsetOfCall(frame, above) ?? Math.Max(offset - 1, 0);
 	}
 
-	/// The IL offset of the part of the method the frame's call is in
-	private int? GetOffsetOfCall(ICorDebugILFrame frame)
+	/// The IL offset of the call the frame waits for, or of the part of the method it is in
+	private int? GetOffsetOfCall(ICorDebugILFrame frame, ICorDebugFrame? callee)
 	{
 		try
 		{
-			return GetMappedILRange(frame, isCaller: true)?.Start;
+			if (GetMappedILRange(frame, isCaller: true) is not var (start, end, _)) return null;
+			if (_modules.TryGetValue(frame.Function.Module.BaseAddress, out var module) is false) return start;
+			// The callee can be code that is inlined into the frame, or a method that runs before the call, so its name need not be found
+			var calleeName = callee is ICorDebugILFrame && callee.TryGetFunction(out var function) is Cor.S_OK
+				? function.Module.GetMetaDataInterface<IMetaDataImport>().GetMethodProps(function.Token).szMethod
+				: null;
+			return module.MetadataReader.FindCall((int)frame.Function.Token, start, end, frame.IP.pnOffset, calleeName);
 		}
 		catch (Exception ex)
 		{
