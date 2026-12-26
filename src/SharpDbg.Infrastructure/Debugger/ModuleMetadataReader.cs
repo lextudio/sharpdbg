@@ -3,6 +3,7 @@ using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using ICorDebugSharp;
+using SharpDbg.Infrastructure.Debugger.WindowsPdb;
 using ZLinq;
 
 namespace SharpDbg.Infrastructure.Debugger;
@@ -34,6 +35,8 @@ public partial class ModuleMetadataReader : IDisposable
 	/// <summary>Whether the module's sources are in Visual Basic, as its symbols say: without them there is no source to show and C# is assumed.</summary>
 	internal bool IsVisualBasic => _pdbMetadataReader is { } pdb && (_isVisualBasic ??= pdb.Documents.Any(document => pdb.GetGuid(pdb.GetDocument(document).Language) == VisualBasicLanguage));
 	public bool HasSymbols => _pdbMetadataReader is not null;
+	/// <summary>False for a library that also has native code, as C++/CLI makes.</summary>
+	public bool IsILOnly => _peReader.PEHeaders.CorHeader is { } header && header.Flags.HasFlag(CorFlags.ILOnly);
 	// Null for an embedded PDB
 	public string? SymbolFilePath { get; private set; }
 
@@ -127,7 +130,9 @@ public partial class ModuleMetadataReader : IDisposable
 		MetadataReaderProvider? provider = null;
 		try
 		{
-			provider = MetadataReaderProvider.FromPortablePdbStream(File.OpenRead(pdbPath), MetadataStreamOptions.PrefetchMetadata);
+			provider = ReadWindowsPdb(pdbPath) is { } windowsPdb
+				? WindowsPdbConverter.Convert(windowsPdb, _peMetadataReader)
+				: MetadataReaderProvider.FromPortablePdbStream(File.OpenRead(pdbPath), MetadataStreamOptions.PrefetchMetadata);
 			SetPdbProvider(provider, pdbPath);
 			return true;
 		}
@@ -161,6 +166,7 @@ public partial class ModuleMetadataReader : IDisposable
 
 			// Look for debug directory entries
 			DebugDirectoryEntry codeViewEntry = default;
+			DebugDirectoryEntry windowsCodeViewEntry = default;
 			DebugDirectoryEntry embeddedPdbEntry = default;
 
 			foreach (var entry in peReader.ReadDebugDirectory())
@@ -172,6 +178,10 @@ public partial class ModuleMetadataReader : IDisposable
 					if (entry.MinorVersion == PortableCodeViewVersionMagic)
 					{
 						codeViewEntry = entry;
+					}
+					else
+					{
+						windowsCodeViewEntry = entry;
 					}
 				}
 				else if (entry.Type == DebugDirectoryEntryType.EmbeddedPortablePdb)
@@ -190,6 +200,11 @@ public partial class ModuleMetadataReader : IDisposable
 			if (embeddedPdbEntry.DataSize != 0)
 			{
 				result.TryLoadEmbeddedPdb(embeddedPdbEntry);
+			}
+
+			if (result.HasSymbols is false && windowsCodeViewEntry.DataSize != 0)
+			{
+				result.TryLoadWindowsPdb(windowsCodeViewEntry, assemblyPath);
 			}
 
 			return result;
@@ -244,6 +259,49 @@ public partial class ModuleMetadataReader : IDisposable
 			provider?.Dispose();
 			return false;
 		}
+	}
+
+	/// <summary>
+	/// Loads the Windows PDB that the image names, which the C++ compiler writes for C++/CLI. It is converted to a portable
+	/// one in memory, so that everything else reads one format only.
+	/// </summary>
+	private bool TryLoadWindowsPdb(DebugDirectoryEntry codeViewEntry, string? assemblyPath)
+	{
+		try
+		{
+			var codeViewData = _peReader.ReadCodeViewDebugDirectoryData(codeViewEntry);
+			var besideAssembly = Path.GetDirectoryName(assemblyPath) is { } directory
+				? Path.Combine(directory, codeViewData.Path[(codeViewData.Path.LastIndexOfAny(['/', '\\']) + 1)..])
+				: null;
+			// The linker leaves the PDB where it built the library, which may have been copied without it
+			foreach (var pdbPath in new[] { besideAssembly, codeViewData.Path })
+			{
+				// Not one on another machine: a file does not decide which servers a debugger talks to
+				if (pdbPath is null || (pdbPath != besideAssembly && IsNetworkPath(pdbPath)) || File.Exists(pdbPath) is false || ReadWindowsPdb(pdbPath) is not { } pdb) continue;
+				if (pdb.Id != codeViewData.Guid || pdb.Age != codeViewData.Age) continue;
+				SetPdbProvider(WindowsPdbConverter.Convert(pdb, _peMetadataReader), pdbPath);
+				return true;
+			}
+			return false;
+		}
+		catch (Exception ex) when (ex is BadImageFormatException or IOException or UnauthorizedAccessException)
+		{
+			return false;
+		}
+	}
+
+	/// <summary>Whether Windows may ask another machine for the path: it starts with two separators of either kind.</summary>
+	public static bool IsNetworkPath(string path) => path is ['/' or '\\', '/' or '\\', ..];
+
+	/// <returns>Null when the file is not a Windows PDB</returns>
+	private static WindowsPdbFile? ReadWindowsPdb(string path)
+	{
+		Span<byte> start = stackalloc byte[32];
+		using (var stream = File.OpenRead(path))
+		{
+			if (WindowsPdbFile.IsWindowsPdb(start[..stream.ReadAtLeast(start, start.Length, throwOnEndOfStream: false)]) is false) return null;
+		}
+		return WindowsPdbFile.Read(File.ReadAllBytes(path));
 	}
 
 	private bool TryLoadEmbeddedPdb(DebugDirectoryEntry embeddedPdbEntry)

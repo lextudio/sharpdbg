@@ -150,7 +150,8 @@ public partial class ManagedDebugger
 
 		// EnC is enabled for assemblies/projects that are authored by the user, so we can use it as a heuristic to determine if this is user code or system code.
 		var isUserCode = corModule.JITCompilerFlags is CorDebugJITCompilerFlags.CORDEBUG_JIT_DISABLE_OPTIMIZATION or CorDebugJITCompilerFlags.CORDEBUG_JIT_ENABLE_ENC;
-		if (IsDump is false && EnableEditAndContinue && isUserCode && metadataReader.HasSymbols)
+		// Not a library with native code (C++/CLI): the runtime can edit pure IL only
+		if (IsDump is false && EnableEditAndContinue && isUserCode && metadataReader.HasSymbols && metadataReader.IsILOnly)
 		{
 			var encHr = corModule.TrySetJITCompilerFlags(CorDebugJITCompilerFlags.CORDEBUG_JIT_ENABLE_ENC);
 			_logger?.Invoke($"  SetJITCompilerFlags(ENABLE_ENC) = 0x{encHr:X8}");

@@ -154,7 +154,8 @@ public partial class ManagedDebugger
 		{
 			// index 0 is the return value, so we add 1 to get to the arguments
 			// GetParamForMethodIndex does not include the instance 'this' parameter
-			var paramDef = metadataImport!.GetParamForMethodIndex(corDebugFunction.Token, index + 1);
+			// The C++ compiler describes no parameters of the native classes that it compiles to IL, such as those of its library
+			if (metadataImport!.TryGetParamForMethodIndex(corDebugFunction.Token, (uint)index + 1, out var paramDef) is not Cor.S_OK) continue;
 			var paramProps = metadataImport.GetParamProps(paramDef);
 			var argumentName = paramProps.szName;
 			if (argumentName is null) continue;
