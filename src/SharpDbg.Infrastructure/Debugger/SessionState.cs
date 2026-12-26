@@ -43,7 +43,8 @@ public closed record SessionState
 
 	/// <param name="CorDebug">Null for a dump</param>
 	/// <param name="DebuggeeProcess">The process when the debugger launched it, which gives its exit code</param>
-	public sealed record Debugging(ICorDebug? CorDebug, ICorDebugProcess Process, Process? DebuggeeProcess, bool IsRemote) : SessionState;
+	/// <param name="InProcessProgram">The program when it runs inside this process</param>
+	public sealed record Debugging(ICorDebug? CorDebug, ICorDebugProcess Process, Process? DebuggeeProcess, bool IsRemote, IInProcessProgram? InProcessProgram = null) : SessionState;
 
 	/// <summary>Terminated or disconnected</summary>
 	public sealed record Ended : SessionState

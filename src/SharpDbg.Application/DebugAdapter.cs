@@ -25,6 +25,7 @@ public class DebugAdapter : IDapRequestHandler
 {
 	private ManagedDebugger _debugger;
 	private readonly Action<string>? _logger;
+	private readonly InProcessLauncher? _inProcessLauncher;
 	private bool _clientLinesStartAt1 = true;
 	private bool _clientColumnsStartAt1 = true;
 	private int _shutdownRequested;
@@ -65,14 +66,19 @@ public class DebugAdapter : IDapRequestHandler
 
 	public DapConnection Connection { get; private set; } = null!;
 
-	public DebugAdapter(Action<string>? logger = null)
+	/// <param name="inProcessLauncher">Runs the program of a launch request inside this process, for a system that starts no others</param>
+	public DebugAdapter(Action<string>? logger = null, InProcessLauncher? inProcessLauncher = null)
 	{
 		_logger = logger;
-		_debugger = new ManagedDebugger(logger) { VisualBasicExpressionCompiler = VisualBasicExpressionCompiler };
+		_inProcessLauncher = inProcessLauncher;
+		_debugger = CreateDebugger();
 
 		// Subscribe to debugger events
 		SubscribeToDebuggerEvents();
 	}
+
+	private ManagedDebugger CreateDebugger() =>
+		new(_logger) { VisualBasicExpressionCompiler = VisualBasicExpressionCompiler, InProcessLauncher = _inProcessLauncher };
 
 	/// <summary>
 	/// Signals the end of the debug session and raises <see cref="ShutdownRequested"/> so the hosting
@@ -734,7 +740,7 @@ public class DebugAdapter : IDapRequestHandler
 				await _debugger.DrainRuntimeEventQueue();
 				// A launch restart terminates the old debuggee; an attach restart only detaches.
 				_debugger.Disconnect(_lastLaunchInfo is not null);
-				_debugger = new ManagedDebugger(_logger) { VisualBasicExpressionCompiler = VisualBasicExpressionCompiler };
+				_debugger = CreateDebugger();
 				DebuggerGeneration++;
 				_debugger.EnableEditAndContinue = _enableEditAndContinue;
 				_debugger.DecompileExternalCode = _decompileExternalCode;

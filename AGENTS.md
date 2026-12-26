@@ -38,6 +38,7 @@ upstream's code or interests change.
 | Let the DAP client supply symbols and disable adapter decompilation | Custom `symbolsNeeded` event and `loadSymbols` request. |
 | Return values after a step, object IDs and frozen threads | Custom `createObjectId`, `deleteObjectId` and `setThreadsFrozen` requests; the return values are standard DAP (a `returnValue` scope), and can be offered on their own once smaller PRs get a response. |
 | Add in-process attach and the Android DAP agent | OpenDevelop's Android/iOS debugging; large, and keeps the fork's callback attach for `debuggerLibraryDirectory`. |
+| Launch the program inside the debugger's own process (`InProcessLauncher`, `IInProcessProgram`) | OpenDevelop on the iPad, where no other process can start: the program runs in a second CoreCLR. |
 | Support the DAP restart request | Standard DAP, but about 200 lines across the adapter; offer only after smaller PRs get a response. |
 | Log stuck DAP requests from a dedicated watchdog thread; Log a phase watchdog for slow stackTrace requests | Diagnostic logging for OpenDevelop investigations. |
 | Restore the fork-only loadedSource events and attach process start method | Client-visible behaviour OpenDevelop relies on. |

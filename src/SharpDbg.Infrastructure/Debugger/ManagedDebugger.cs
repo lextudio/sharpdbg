@@ -36,6 +36,8 @@ public partial class ManagedDebugger
 	/// <summary>Whether expressions in the module are in Visual Basic.</summary>
 	internal bool IsVisualBasic(ModuleInfo module) => VisualBasicExpressionCompiler is not null && module.MetadataReader.IsVisualBasic;
 
+	/// <summary>Set where the program of a launch request runs inside this process</summary>
+	public InProcessLauncher? InProcessLauncher { get; init; }
 	private Func<ICorDebug>? _pendingInProcessFactory;
 	private Action? _pendingInProcessReady;
 
@@ -375,15 +377,52 @@ public partial class ManagedDebugger
 	/// dbgshim releases the runtime as soon as this returns, so a host that loads its library quickly
 	/// could run user code before an attach done after an await
 	/// </summary>
-	private void AttachAtRuntimeStartup(ICorDebug corDebug, int processId, Process? debuggeeProcess = null)
+	private void AttachAtRuntimeStartup(ICorDebug corDebug, int processId, Process? debuggeeProcess = null, IInProcessProgram? inProcessProgram = null)
 	{
 		_logger?.Invoke($"Runtime startup callback for process {processId}");
 		corDebug.Initialize();
 		corDebug.SetManagedHandler(_callbacks);
 		var process = corDebug.DebugActiveProcess(processId, false);
 		_attachedProcessId = processId;
-		_session = new SessionState.Debugging(corDebug, process, debuggeeProcess, IsRemote: false);
+		_session = new SessionState.Debugging(corDebug, process, debuggeeProcess, IsRemote: false, inProcessProgram);
 		ConfigureExceptionCallbacks();
+	}
+
+	private void PerformInProcessLaunch(InProcessLauncher launch, LaunchInfo launchInfo)
+	{
+		if (launchInfo.NoDebug) throw new NotSupportedException("A program inside this process runs without the debugger only when its host starts it itself");
+		var program = launch(launchInfo, (output, isError) => OnOutput?.Invoke(output, isError));
+		try
+		{
+			AttachAtRuntimeStartup(program.CreateCorDebug(), Environment.ProcessId, inProcessProgram: program);
+		}
+		catch
+		{
+			program.Kill();
+			throw;
+		}
+		program.Start();
+		OnProcessStarted?.Invoke(Environment.ProcessId, launchInfo.Program, false);
+		SendAllBreakpointEvents();
+		// See StartAttach: the end of the program must not enter the lock of this request
+		using (ExecutionContext.SuppressFlow())
+		{
+			_ = Task.Run(() => EndWithInProcessProgram(program));
+		}
+	}
+
+	// Its runtime outlives it, so the runtime reports no exit
+	private async Task EndWithInProcessProgram(IInProcessProgram program)
+	{
+		var exitCode = await program.Exit;
+		using (await DapRequestAndRuntimeEventLock.LockAsync())
+		{
+			if (_session is not SessionState.Debugging) return;
+			await DrainRuntimeEventQueue();
+			Disconnect(terminateDebuggee: false);
+			OnExited?.Invoke(exitCode);
+			OnTerminated?.Invoke();
+		}
 	}
 
 	private void PerformRemoteAttach(RemoteAttachInfo remoteAttachInfo)

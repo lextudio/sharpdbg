@@ -1,20 +1,21 @@
 using System.IO.Pipes;
 using SharpDbg.Application;
+using SharpDbg.Infrastructure.Debugger;
 
 namespace SharpDbg.InMemory;
 
 public static class SharpDbgInMemory
 {
-	public static (Stream Input, Stream Output, IDisposable DebugAdapterDisposable) NewDebugAdapterStreams(Action<string>? logAction = null)
+	public static (Stream Input, Stream Output, IDisposable DebugAdapterDisposable) NewDebugAdapterStreams(Action<string>? logAction = null, InProcessLauncher? inProcessLauncher = null)
 	{
-		var (input, output, debugAdapterDisposable) = InMemoryDebugAdapterHelper.GetAdapterStreams(logAction);
+		var (input, output, debugAdapterDisposable) = InMemoryDebugAdapterHelper.GetAdapterStreams(logAction, inProcessLauncher);
 		return (input, output, debugAdapterDisposable);
 	}
 }
 
 internal static class InMemoryDebugAdapterHelper
 {
-	public static (AnonymousPipeServerStream input, AnonymousPipeClientStream output, IDisposable debugAdapterDisposable) GetAdapterStreams(Action<string>? logAction = null)
+	public static (AnonymousPipeServerStream input, AnonymousPipeClientStream output, IDisposable debugAdapterDisposable) GetAdapterStreams(Action<string>? logAction = null, InProcessLauncher? inProcessLauncher = null)
 	{
 		var stdInServer = new AnonymousPipeServerStream(PipeDirection.Out); // write
 		var stdInClient = new AnonymousPipeClientStream(PipeDirection.In, stdInServer.ClientSafePipeHandle); // std in read
@@ -22,7 +23,7 @@ internal static class InMemoryDebugAdapterHelper
 		var stdOutServer = new AnonymousPipeServerStream(PipeDirection.Out); // write
 		var stdOutClient = new AnonymousPipeClientStream(PipeDirection.In, stdOutServer.ClientSafePipeHandle); // std out read
 
-		var adapter = new DebugAdapter(logAction ?? Log);
+		var adapter = new DebugAdapter(logAction ?? Log, inProcessLauncher);
 		adapter.Initialize(stdInClient, stdOutServer);
 		adapter.Connection.Start();
 

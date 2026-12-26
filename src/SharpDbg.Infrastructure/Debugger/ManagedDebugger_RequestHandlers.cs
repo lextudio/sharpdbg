@@ -255,7 +255,8 @@ public partial class ManagedDebugger
 				await DiagnosticClientHelper.DiagnosticClientResumeRuntime(launchedProcessId);
 				break;
 			case SessionState.LaunchRequested { LaunchInfo: var launchInfo }:
-				if (_noDebug) PerformLaunchWithoutDebugging(launchInfo);
+				if (InProcessLauncher is not null) PerformInProcessLaunch(InProcessLauncher, launchInfo);
+				else if (_noDebug) PerformLaunchWithoutDebugging(launchInfo);
 				else await PerformLaunch(launchInfo);
 				break;
 			case SessionState.DumpRequested dump:
@@ -942,7 +943,8 @@ public partial class ManagedDebugger
 					var stopResult = CorProcess.TryStop(0);
 					if (stopResult is not (Cor.S_OK or Cor.CORDBG_E_PROCESS_TERMINATED)) _logger?.Invoke($"Error stopping process before terminating it: {stopResult}");
 				}
-				CorProcess.Terminate(0);
+				if (_session is SessionState.Debugging { InProcessProgram: { } program }) program.Kill();
+				else CorProcess.Terminate(0);
 			}
 			catch (Exception ex)
 			{

@@ -46,9 +46,9 @@ public static partial class TestHelper
 		}
 	}
 
-	public static (DebugProtocolHost Host, IDisposable Adapter) GetLaunchDebugProtocolHostInProc(ITestOutputHelper testOutputHelper)
+	public static (DebugProtocolHost Host, IDisposable Adapter) GetLaunchDebugProtocolHostInProc(ITestOutputHelper testOutputHelper, InProcessLauncher? inProcessLauncher = null)
 	{
-		var (input, output, adapter) = SharpDbgInMemory.NewDebugAdapterStreams(message => testOutputHelper.WriteLine($"Log [SharpDbg]: {message}"));
+		var (input, output, adapter) = SharpDbgInMemory.NewDebugAdapterStreams(message => testOutputHelper.WriteLine($"Log [SharpDbg]: {message}"), inProcessLauncher);
 		var host = DebugAdapterProcessHelper.GetDebugProtocolHost(input, output, testOutputHelper, terminateDebuggeeOnDispose: true);
 		host.Run();
 		return (host, adapter);
