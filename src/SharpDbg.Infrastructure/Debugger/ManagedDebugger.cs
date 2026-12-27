@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Threading.Channels;
 using Ardalis.GuardClauses;
 using ICorDebugSharp;
+using Microsoft.CodeAnalysis;
 using NeoSmart.AsyncLock;
 using SharpDbg.Infrastructure.Debugger.ExpressionEvaluator.Compiler;
 using SharpDbg.Infrastructure.Debugger.ExpressionEvaluator.Cil;
@@ -593,7 +594,11 @@ public partial class ManagedDebugger
 	internal int? RunOnlyThreadForEvaluation(ICorDebugThread thread)
 	{
 		var previousThreadId = _evaluationThreadId;
-		if (previousThreadId == thread.Id) return null;
+		if (previousThreadId == thread.Id)
+		{
+			RunThreadBesideEvaluation(thread.Id);
+			return null;
+		}
 		Guard.Against.Null(CorProcess);
 		var result = CorProcess.TrySetAllThreadsDebugState(CorDebugThreadState.THREAD_SUSPEND, thread);
 		if (result is not Cor.S_OK) _logger?.Invoke($"Unable to suspend the other threads for an evaluation on thread {thread.Id}: {result}");
@@ -601,8 +606,23 @@ public partial class ManagedDebugger
 		thread.TrySetDebugState(CorDebugThreadState.THREAD_RUN);
 		_evaluationThreadId = thread.Id;
 		_threadStatesChangedForEvaluation = true;
+		_threadBesideEvaluationId = null;
+		RunThreadBesideEvaluation(thread.Id);
 		SetCrossThreadDependencyNotification(true);
 		return previousThreadId;
+	}
+
+	// Null when it is suspended like the other threads
+	private int? _threadBesideEvaluationId;
+
+	private void RunThreadBesideEvaluation(int evaluationThreadId)
+	{
+		var wantedId = _session is SessionState.Debugging { InProcessProgram: { } program } ? program.ThreadBesideEvaluation : null;
+		if (wantedId == _threadBesideEvaluationId) return;
+		if (_threadBesideEvaluationId is { } previousId && previousId != evaluationThreadId)
+			TryGetThread(previousId)?.TrySetDebugState(CorDebugThreadState.THREAD_SUSPEND);
+		if (wantedId is { } id) TryGetThread(id)?.TrySetDebugState(CorDebugThreadState.THREAD_RUN);
+		_threadBesideEvaluationId = wantedId;
 	}
 
 	// The evaluation may be waiting on another thread, e.g. for a lock or runtime shutdown
@@ -914,15 +934,19 @@ public partial class ManagedDebugger
 
 	internal IReadOnlyCollection<ModuleInfo> AllModules => _modules.Values;
 
-	/// The debugger's own core library, or the debuggee's when the debugger is compiled ahead of time and has no such file
-	internal string GetCoreLibPathForCompilation()
+	/// The debugger's own core library, or the debuggee's when the debugger is compiled ahead of time and has no such file.
+	/// The debuggee may have none either and run it from its memory, whose metadata is valid until the module is unloaded
+	internal unsafe MetadataReference GetCoreLibForCompilation()
 	{
 #pragma warning disable IL3000 // An empty location is what is tested for
 		var ownCoreLib = typeof(object).Assembly.Location;
 #pragma warning restore IL3000
-		if (string.IsNullOrEmpty(ownCoreLib) is false) return ownCoreLib;
-		return AllModules.FirstOrDefault(module => module.ModuleName is "System.Private.CoreLib.dll" && File.Exists(module.ModulePath))?.ModulePath
-			?? throw new InvalidOperationException("Evaluating an expression needs the file of the debuggee's System.Private.CoreLib.dll");
+		if (string.IsNullOrEmpty(ownCoreLib) is false) return MetadataReference.CreateFromFile(ownCoreLib);
+		var coreLib = AllModules.FirstOrDefault(module => module.ModuleName is "System.Private.CoreLib.dll")
+			?? throw new InvalidOperationException("Evaluating an expression needs the debuggee's System.Private.CoreLib.dll");
+		if (File.Exists(coreLib.ModulePath)) return MetadataReference.CreateFromFile(coreLib.ModulePath);
+		var metadata = coreLib.MetadataReader.PeMetadataReader;
+		return AssemblyMetadata.Create(ModuleMetadata.CreateFromMetadata((nint)metadata.MetadataPointer, metadata.MetadataLength)).GetReference();
 	}
 
 	internal ModuleInfo GetModuleInfoForModule(ICorDebugModule module) => _modules.TryGetValue(module.BaseAddress, out var info) ? info

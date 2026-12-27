@@ -17,6 +17,12 @@ public interface IInProcessProgram
 	/// <summary>Ends the program. Its threads may be suspended until this returns, so it must not wait for them</summary>
 	void Kill();
 
+	/// <summary>
+	/// A thread that runs during an evaluation beside the evaluating one, asked for at each evaluation. On Android the main thread must handle the
+	/// messages of the system before the program can stay stopped
+	/// </summary>
+	int? ThreadBesideEvaluation => null;
+
 	/// <summary>The exit code, after everything the program has printed</summary>
 	Task<int> Exit { get; }
 }

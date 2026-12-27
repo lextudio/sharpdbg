@@ -90,7 +90,7 @@ internal sealed class CompiledEvaluationMethod : IDisposable
 internal sealed class CilExpressionCompiler(ManagedDebugger debugger)
 {
 	private ImmutableArray<byte>? _intrinsicMethodsAssembly;
-	private ImmutableArray<byte> IntrinsicMethodsAssembly => _intrinsicMethodsAssembly ??= CreateIntrinsicMethodsAssembly(debugger.GetCoreLibPathForCompilation());
+	private ImmutableArray<byte> IntrinsicMethodsAssembly => _intrinsicMethodsAssembly ??= CreateIntrinsicMethodsAssembly(debugger.GetCoreLibForCompilation());
 	private PortableExecutableReference? _intrinsicMethodsReference;
 	private PortableExecutableReference IntrinsicMethodsReference => _intrinsicMethodsReference ??= MetadataReference.CreateFromImage(IntrinsicMethodsAssembly);
 
@@ -429,7 +429,7 @@ internal sealed class CilExpressionCompiler(ManagedDebugger debugger)
 		return compilation.AddSyntaxTrees(SyntaxFactory.ParseSyntaxTree(source));
 	}
 
-	private static ImmutableArray<byte> CreateIntrinsicMethodsAssembly(string coreLibPath)
+	private static ImmutableArray<byte> CreateIntrinsicMethodsAssembly(MetadataReference coreLib)
 	{
 		const string source = """
 			namespace Microsoft.VisualStudio.Debugger.Clr;
@@ -445,7 +445,7 @@ internal sealed class CilExpressionCompiler(ManagedDebugger debugger)
 		var compilation = CSharpCompilation.Create(
 			"SharpDbg.DebuggerIntrinsics",
 			[SyntaxFactory.ParseSyntaxTree(source)],
-			[MetadataReference.CreateFromFile(coreLibPath)],
+			[coreLib],
 			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 		using var stream = new MemoryStream();
 		var result = compilation.Emit(stream);

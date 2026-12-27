@@ -23,7 +23,7 @@ public class InProcessLaunchTests(ITestOutputHelper testOutputHelper)
 		using var runtime = new SecondRuntime();
 
 		var program = new InProcessProgram(runtime);
-		var (host, adapter) = await StopAtBreakpoint(program);
+		var (host, adapter, stoppedThreadId) = await StopAtBreakpoint(program);
 		using (adapter)
 		using (host)
 		{
@@ -34,10 +34,13 @@ public class InProcessLaunchTests(ITestOutputHelper testOutputHelper)
 		}
 
 		program = new InProcessProgram(runtime);
-		(host, adapter) = await StopAtBreakpoint(program);
+		(host, adapter, stoppedThreadId) = await StopAtBreakpoint(program);
 		using (adapter)
 		using (host)
 		{
+			// It waits for the finalizer's thread, which is suspended like all others unless the program wants it to run. It is the first one of the runtime
+			program.ThreadBesideEvaluation = host.SendRequestSync(new ThreadsArguments()).Threads.Min(thread => thread.Id);
+			host.Evaluate(host.GetTopStackFrame(stoppedThreadId).Id, "System.GC.WaitForPendingFinalizers()").Result.Should().NotStartWith("error");
 			host.SendRequestSync(new DisconnectArguments { TerminateDebuggee = true });
 			program.IsKilled.Should().BeTrue("the end of its process would be the end of the debugger");
 			await program.Exit.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
@@ -59,7 +62,7 @@ public class InProcessLaunchTests(ITestOutputHelper testOutputHelper)
 		program.IsKilled.Should().BeTrue();
 	}
 
-	private async Task<(DebugProtocolHost, IDisposable)> StopAtBreakpoint(InProcessProgram program)
+	private async Task<(DebugProtocolHost, IDisposable, int)> StopAtBreakpoint(InProcessProgram program)
 	{
 		var (host, adapter) = TestHelper.GetLaunchDebugProtocolHostInProc(testOutputHelper, (launchInfo, _) =>
 		{
@@ -71,13 +74,14 @@ public class InProcessLaunchTests(ITestOutputHelper testOutputHelper)
 		var stopped = await host.WaitForStoppedEvent();
 		stopped.Reason.Should().Be(StoppedEvent.ReasonValue.Breakpoint);
 		host.Evaluate(host.GetTopStackFrame(stopped.ThreadId!.Value).Id, "test + 1").Result.Should().Be("6");
-		return (host, adapter);
+		return (host, adapter, stopped.ThreadId!.Value);
 	}
 
 	private sealed class InProcessProgram(SecondRuntime? runtime) : IInProcessProgram
 	{
 		private readonly TaskCompletionSource<int> _exit = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		public bool IsKilled { get; private set; }
+		public int? ThreadBesideEvaluation { get; set; }
 		public Task<int> Exit => _exit.Task;
 		public ICorDebug CreateCorDebug() => runtime?.CreateCorDebug() ?? throw new InvalidOperationException("No runtime");
 		public void Start() => new Thread(() => _exit.SetResult(runtime!.Run(Program))) { IsBackground = true }.Start();

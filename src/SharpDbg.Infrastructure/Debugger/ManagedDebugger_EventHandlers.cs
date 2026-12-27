@@ -123,6 +123,8 @@ public partial class ManagedDebugger
 				var baseAddress2 = corModule.BaseAddress;
 				var (bytes, _) = CorProcess.ReadMemory(baseAddress2, size);
 				metadataReader = ModuleMetadataReader.TryLoadFromBytes(bytes);
+				// Android's runtime loads it from the application's package, and its name for it then has no extension
+				if (modulePath is "System.Private.CoreLib") modulePath = moduleName = "System.Private.CoreLib.dll";
 			}
 			else
 			{
@@ -262,10 +264,11 @@ public partial class ManagedDebugger
 		Continue();
 	}
 
-	// The evaluation waits on another thread, which is suspended, so it is rejected rather than left to time out
+	// The evaluation waits on another thread, which is suspended, so it is rejected rather than left to time out. When a thread runs beside it, it may
+	// wait for that one
 	private void HandleCustomNotification(CustomNotificationCorDebugManagedCallbackEventArgs e)
 	{
-		if (_run is RunState.Evaluating { Eval: var eval } && eval.Thread.Id == e.Thread.Id)
+		if (_run is RunState.Evaluating { Eval: var eval } && eval.Thread.Id == e.Thread.Id && _threadBesideEvaluationId is null)
 		{
 			_logger?.Invoke($"The evaluation on thread {e.Thread.Id} needs other threads to run: aborting it");
 			if (eval.TryAbort() is Cor.S_OK) _evalRejectedForCrossThreadDependency = eval;

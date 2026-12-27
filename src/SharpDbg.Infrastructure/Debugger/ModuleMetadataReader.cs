@@ -143,12 +143,17 @@ public partial class ModuleMetadataReader : IDisposable
 		}
 	}
 
+	/// <summary>
+	/// Load a module from the debuggee's memory, where it is laid out as in its file, or by section when the runtime mapped it to run its precompiled code
+	/// </summary>
 	public static ModuleMetadataReader? TryLoadFromBytes(byte[] inMemoryModuleBytes)
 	{
 		try
 		{
-			using var stream = new MemoryStream(inMemoryModuleBytes, writable: false);
-			return TryLoadInternal(stream);
+			using var file = new MemoryStream(inMemoryModuleBytes, writable: false);
+			if (TryLoadInternal(file) is { } reader) return reader;
+			using var image = new MemoryStream(inMemoryModuleBytes, writable: false);
+			return TryLoadInternal(image, options: PEStreamOptions.IsLoadedImage);
 		}
 		catch
 		{
@@ -156,12 +161,12 @@ public partial class ModuleMetadataReader : IDisposable
 		}
 	}
 
-	private static ModuleMetadataReader? TryLoadInternal(Stream assemblyStream, string? assemblyPath = null)
+	private static ModuleMetadataReader? TryLoadInternal(Stream assemblyStream, string? assemblyPath = null, PEStreamOptions options = PEStreamOptions.Default)
 	{
 		PEReader? peReader = null;
 		try
 		{
-			peReader = new PEReader(assemblyStream, PEStreamOptions.PrefetchEntireImage);
+			peReader = new PEReader(assemblyStream, options | PEStreamOptions.PrefetchEntireImage);
 			var result = new ModuleMetadataReader(peReader);
 
 			// Look for debug directory entries
