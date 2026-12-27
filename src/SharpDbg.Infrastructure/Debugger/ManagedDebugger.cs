@@ -10,6 +10,7 @@ using SharpDbg.Infrastructure.Debugger.ExpressionEvaluator.Cil;
 using SharpDbg.Infrastructure.Debugger.Models;
 using SharpDbg.Infrastructure.Debugger.Models.Response;
 using SharpDbg.Infrastructure.Debugger.Breakpoints;
+using SharpDbg.Infrastructure.Debugger.MixedMode;
 using SharpDbg.Infrastructure.Debugger.Stepping;
 
 namespace SharpDbg.Infrastructure.Debugger;
@@ -178,7 +179,8 @@ public partial class ManagedDebugger
 		_runtimeEventChannel = Channel.CreateUnbounded<CorDebugManagedCallbackEventArgs>(new UnboundedChannelOptions
 		{
 			SingleReader = false,
-			SingleWriter = true
+			// In mixed mode the native events come on a thread of their own
+			SingleWriter = false
 		});
 		_callbacks.OnAnyEvent += QueueEvent;
 		_runtimeEventCallbackProcessing = Task.Run(ProcessRuntimeEventQueue);
@@ -263,6 +265,7 @@ public partial class ManagedDebugger
 				case CustomNotificationCorDebugManagedCallbackEventArgs a: HandleCustomNotification(a); break;
 				case Exception2CorDebugManagedCallbackEventArgs a: HandleException2(sender, a); break;
 				case FunctionRemapOpportunityCorDebugManagedCallbackEventArgs a: HandleFunctionRemapOpportunity(a); break;
+				case NativeDebugEventArgs a: HandleNativeEvent(a); break;
 				case EvalCompleteCorDebugManagedCallbackEventArgs or EvalExceptionCorDebugManagedCallbackEventArgs: break; // don't continue on these, as they are being used for expression evaluation
 				default: if (CorProcess is not null) Continue(); break;
 			}
@@ -382,9 +385,11 @@ public partial class ManagedDebugger
 		_logger?.Invoke($"Runtime startup callback for process {processId}");
 		corDebug.Initialize();
 		corDebug.SetManagedHandler(_callbacks);
-		var process = corDebug.DebugActiveProcess(processId, false);
+		var native = TryCreateNativeSession(corDebug, inProcessProgram);
+		var process = corDebug.DebugActiveProcess(processId, native is not null);
 		_attachedProcessId = processId;
 		_session = new SessionState.Debugging(corDebug, process, debuggeeProcess, IsRemote: false, inProcessProgram);
+		if (native is not null) native.Process = process;
 		ConfigureExceptionCallbacks();
 	}
 
@@ -454,6 +459,7 @@ public partial class ManagedDebugger
 		if (TryReportHeldStepStop()) return;
 		ForgetReportedHitUnlessQueued();
 		RestoreThreadStatesAfterEvaluations();
+		PrepareNativeContinue();
 		CorProcess.Continue(false);
 	}
 
@@ -476,13 +482,13 @@ public partial class ManagedDebugger
 	/// Tell the client the debuggee has stopped. Every stop is reported through here
 	/// </summary>
 	/// <param name="location">Where the thread stopped, when known</param>
-	private void ReportStop(int threadId, string reason, (string FilePath, int Line, int Column)? location = null, List<int>? hitBreakpointIds = null)
+	private void ReportStop(int threadId, string reason, (string FilePath, int Line, int Column)? location = null, List<int>? hitBreakpointIds = null, bool isNative = false)
 	{
 		// Another thread may have hit a breakpoint in the same stop as the step finished, its callback queued behind the StepComplete.
 		// That breakpoint is reported instead of the step, as it would otherwise be reported on the next resume, before the stepping
 		// thread has moved. So the step's stop is held until the queued callbacks have been handled.
 		// Not during an evaluation, as holding continues, which would interfere with the evaluation's own events
-		if (reason is "step" && _run is not RunState.Evaluating && HasQueuedCallbacks())
+		if (isNative is false && reason is "step" && _run is not RunState.Evaluating && HasQueuedCallbacks())
 		{
 			_logger?.Invoke($"Holding the step stop on thread {threadId} until the callbacks queued behind it have been handled");
 			_heldStepStop = new HeldStepStop(threadId, location, hitBreakpointIds);
@@ -514,6 +520,7 @@ public partial class ManagedDebugger
 		_frames.Clear();
 		_gotoTargets.Clear();
 		_stepInTargets.Clear();
+		_nativeReferences.Clear();
 	}
 
 	/// <summary>
@@ -533,6 +540,7 @@ public partial class ManagedDebugger
 		RestoreThreadStatesAfterEvaluations();
 		ForgetReportedHitUnlessQueued();
 		SetThreadsToResume(threadId, singleThread);
+		PrepareNativeContinue();
 
 		// The runtime counts stops, and only reports a superfluous continue when the count is zero, i.e. the process is already running.
 		// The stop was undone without the client being told, e.g. by an evaluation that could not be aborted, so the debuggee is
@@ -722,6 +730,7 @@ public partial class ManagedDebugger
 				}
 			}
 
+			if (TryBindNativeBreakpoint(bp, resolved, targetDocument)) return true;
 			if (targetModule is null || resolved is null)
 			{
 				// No module found with symbols for this file
@@ -969,6 +978,7 @@ public partial class ManagedDebugger
 		}
 		_breakpointManager.Clear();
 
+		_native = null;
 		EndReturnValueWatch();
 		ClearReturnValues();
 		ClearObjectIds();

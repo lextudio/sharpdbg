@@ -21,38 +21,11 @@ public partial class ModuleMetadataReader
 	{
 		var reader = _pdbMetadataReader;
 		if (reader is null) return null;
-		var requestedComponents = SourceDocumentMatch.GetPathComponents(sourceFilePath);
-		if (requestedComponents.Count is 0) return null;
-		var isRelative = SourceDocumentMatch.IsRelativePath(sourceFilePath);
-		// The compiler may have recorded the file under another spelling of its path than the client uses, when one of them goes through
-		// a symbolic link: macOS's /var is /private/var
-		var requestedFileComponents = isRelative || File.Exists(sourceFilePath) is false
-			? null
-			: SourceDocumentMatch.GetPathComponents(LinkResolver.ResolveLinks(sourceFilePath));
-
+		var requested = new RequestedSourcePath(sourceFilePath);
 		SourceDocumentMatch? best = null;
 		foreach (var handle in reader.Documents)
 		{
-			var documentPath = reader.GetString(reader.GetDocument(handle).Name);
-			var documentComponents = SourceDocumentMatch.GetPathComponents(documentPath);
-			var matchingComponents = SourceDocumentMatch.CountMatchingTrailingComponents(requestedComponents, documentComponents);
-			if (matchingComponents is 0 && requestedFileComponents is not null)
-				matchingComponents = SourceDocumentMatch.CountMatchingTrailingComponents(requestedFileComponents, documentComponents); // the file itself is a link
-			if (matchingComponents is 0) continue; // not even the file name
-			var isExact = isRelative is false && matchingComponents == requestedComponents.Count && matchingComponents == documentComponents.Count;
-			// A relative path names its folders, all of which must match: '../wrong_folder/Program.cs' is not 'folder/Program.cs'
-			if (isRelative && matchingComponents < requestedComponents.Count) continue;
-			// An absolute path that is not the document's path only matches a document whose path is not on this machine, e.g. a PDB built
-			// elsewhere or with a path map ('/_/src/Program.cs'). A document that exists on disk is a different file:
-			// 'C:/repo/AppB/Program.cs' must not bind to 'C:/repo/AppA/Program.cs'
-			if (isRelative is false && isExact is false && File.Exists(documentPath))
-			{
-				if (requestedFileComponents is null) continue;
-				var documentFileComponents = SourceDocumentMatch.GetPathComponents(LinkResolver.ResolveLinks(documentPath));
-				if (SourceDocumentMatch.SamePath(requestedFileComponents, documentFileComponents) is false) continue;
-				isExact = true;
-			}
-			var match = new SourceDocumentMatch(handle, isExact, matchingComponents, documentPath.Length);
+			if (requested.Match(reader.GetString(reader.GetDocument(handle).Name), handle) is not { } match) continue;
 			if (best is null || match.IsBetterThan(best.Value)) best = match;
 		}
 		return best;
@@ -293,5 +266,47 @@ file static class SequencePointExtensions
 			? sp.StartLine > coveringSp.Value.StartLine ||
 			  (sp.StartLine == coveringSp.Value.StartLine && sp.StartColumn < coveringSp.Value.StartColumn)
 			: sp.Start() > coveringSp.Value.Start();
+	}
+}
+
+/// <summary>The path of a breakpoint, to be compared with the paths that compilers recorded</summary>
+internal sealed class RequestedSourcePath
+{
+	private readonly List<string> _components;
+	private readonly bool _isRelative;
+	// The compiler may have recorded the file under another spelling of its path than the client uses, when one of them goes through
+	// a symbolic link: macOS's /var is /private/var
+	private readonly List<string>? _fileComponents;
+
+	public RequestedSourcePath(string path)
+	{
+		_components = SourceDocumentMatch.GetPathComponents(path);
+		_isRelative = SourceDocumentMatch.IsRelativePath(path);
+		_fileComponents = _isRelative || File.Exists(path) is false ? null : SourceDocumentMatch.GetPathComponents(LinkResolver.ResolveLinks(path));
+	}
+
+	/// <returns>Null when the document is another file</returns>
+	public SourceDocumentMatch? Match(string documentPath, DocumentHandle handle = default)
+	{
+		if (_components.Count is 0) return null;
+		var documentComponents = SourceDocumentMatch.GetPathComponents(documentPath);
+		var matchingComponents = SourceDocumentMatch.CountMatchingTrailingComponents(_components, documentComponents);
+		if (matchingComponents is 0 && _fileComponents is not null)
+			matchingComponents = SourceDocumentMatch.CountMatchingTrailingComponents(_fileComponents, documentComponents); // the file itself is a link
+		if (matchingComponents is 0) return null; // not even the file name
+		var isExact = _isRelative is false && matchingComponents == _components.Count && matchingComponents == documentComponents.Count;
+		// A relative path names its folders, all of which must match: '../wrong_folder/Program.cs' is not 'folder/Program.cs'
+		if (_isRelative && matchingComponents < _components.Count) return null;
+		// An absolute path that is not the document's path only matches a document whose path is not on this machine, e.g. a PDB built
+		// elsewhere or with a path map ('/_/src/Program.cs'). A document that exists on disk is a different file:
+		// 'C:/repo/AppB/Program.cs' must not bind to 'C:/repo/AppA/Program.cs'
+		if (_isRelative is false && isExact is false && File.Exists(documentPath))
+		{
+			if (_fileComponents is null) return null;
+			var documentFileComponents = SourceDocumentMatch.GetPathComponents(LinkResolver.ResolveLinks(documentPath));
+			if (SourceDocumentMatch.SamePath(_fileComponents, documentFileComponents) is false) return null;
+			isExact = true;
+		}
+		return new SourceDocumentMatch(handle, isExact, matchingComponents, documentPath.Length);
 	}
 }

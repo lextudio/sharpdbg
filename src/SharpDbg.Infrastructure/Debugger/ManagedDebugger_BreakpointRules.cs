@@ -9,13 +9,16 @@ public partial class ManagedDebugger
 	private readonly HashSet<string> _hitBreakpointKeys = [];
 
 	/// <returns>Whether the breakpoint is active: the one it waits for was hit, and it is for this thread and process</returns>
-	private bool IsActiveFor(ICorDebugThread corThread, BreakpointInfo breakpoint)
+	private bool IsActiveFor(ICorDebugThread corThread, BreakpointInfo breakpoint) => IsActiveFor(corThread.Id, corThread, breakpoint);
+
+	/// <param name="corThread">Null for a thread that never ran managed code</param>
+	private bool IsActiveFor(int threadId, ICorDebugThread? corThread, BreakpointInfo breakpoint)
 	{
 		if (breakpoint.WaitFor is { } key && _hitBreakpointKeys.Contains(key) is false) return false;
 		return breakpoint.Filter is not { } filter || filter.Matches(name => name switch
 		{
-			"ThreadId" => corThread.Id.ToString(),
-			"ThreadName" => corThread.GetThreadNameOrNull(),
+			"ThreadId" => threadId.ToString(),
+			"ThreadName" => corThread?.GetThreadNameOrNull(),
 			"ProcessId" => CorProcess!.Id.ToString(),
 			"ProcessName" => Path.GetFileName(_debuggeeProcessPath ??= GetDebuggeeProcessPath()),
 			"MachineName" => Environment.MachineName,

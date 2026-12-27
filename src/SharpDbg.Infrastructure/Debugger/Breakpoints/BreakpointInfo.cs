@@ -18,20 +18,20 @@ public closed class BreakpointInfo
 		set
 		{
 			if (field is BreakpointBinding.Rejected) throw new InvalidOperationException($"Breakpoint {Id} was rejected, so it cannot change state");
-			if (value is BreakpointBinding.SourceBound && this is not SourceBreakpoint || value is BreakpointBinding.FunctionBound && this is not FunctionBreakpoint
+			if (value is BreakpointBinding.SourceBound or BreakpointBinding.NativeBound && this is not SourceBreakpoint || value is BreakpointBinding.FunctionBound && this is not FunctionBreakpoint
 			    || value is BreakpointBinding.AddressBound && this is not AddressBreakpoint)
 				throw new InvalidOperationException($"Breakpoint {Id}, a {GetType().Name}, cannot be bound as {value.GetType().Name}");
 			field = value;
 		}
 	} = new BreakpointBinding.Unbound(NotProcessedMessage);
 
-	public bool Verified => Binding is BreakpointBinding.SourceBound or BreakpointBinding.FunctionBound or BreakpointBinding.AddressBound;
+	public bool Verified => Binding is BreakpointBinding.SourceBound or BreakpointBinding.NativeBound or BreakpointBinding.FunctionBound or BreakpointBinding.AddressBound;
 
 	public string? Message => Binding switch
 	{
 		BreakpointBinding.Unbound unbound => unbound.Message,
 		BreakpointBinding.Rejected rejected => rejected.Message,
-		BreakpointBinding.SourceBound or BreakpointBinding.FunctionBound or BreakpointBinding.AddressBound => null
+		BreakpointBinding.SourceBound or BreakpointBinding.NativeBound or BreakpointBinding.FunctionBound or BreakpointBinding.AddressBound => null
 	};
 
 	public IEnumerable<ICorDebugFunctionBreakpoint> CorBreakpoints => Binding switch
@@ -39,7 +39,7 @@ public closed class BreakpointInfo
 		BreakpointBinding.SourceBound bound => [bound.CorBreakpoint, .. bound.AlsoBound.Select(also => also.CorBreakpoint)],
 		BreakpointBinding.FunctionBound bound => bound.Bindings.Select(binding => binding.CorBreakpoint),
 		BreakpointBinding.AddressBound bound => [bound.CorBreakpoint],
-		BreakpointBinding.Unbound or BreakpointBinding.Rejected => []
+		BreakpointBinding.Unbound or BreakpointBinding.Rejected or BreakpointBinding.NativeBound => []
 	};
 
 	/// <summary>Conditional expression to evaluate when breakpoint is hit</summary>
@@ -74,7 +74,12 @@ public sealed class SourceBreakpoint : BreakpointInfo
 	public int? RequestedColumn { get; init; }
 
 	// The resolved location once bound, otherwise the requested one
-	public int Line => Binding is BreakpointBinding.SourceBound bound ? bound.Resolved.StartLine : RequestedLine;
+	public int Line => Binding switch
+	{
+		BreakpointBinding.SourceBound bound => bound.Resolved.StartLine,
+		BreakpointBinding.NativeBound native => native.Line,
+		_ => RequestedLine
+	};
 	public int? Column => Binding is BreakpointBinding.SourceBound bound ? bound.Resolved.StartColumn : RequestedColumn;
 	public int? EndLine => Binding is BreakpointBinding.SourceBound bound ? bound.Resolved.EndLine : null;
 	public int? EndColumn => Binding is BreakpointBinding.SourceBound bound ? bound.Resolved.EndColumn : null;

@@ -47,6 +47,7 @@ public class DebugAdapter : IDapRequestHandler
 	private bool _enableEditAndContinue;
 	private bool _decompileExternalCode = true;
 	private bool _suppressJitOptimization;
+	private bool _nativeDebugging;
 	private static readonly SharpDbgExpressionCompiler VisualBasicExpressionCompiler = new();
 	private TimeSpan _clientSymbolsTimeout = ManagedDebugger.DefaultClientSymbolsTimeout;
 	private readonly Dictionary<string, SharpDbgBreakpointRequest[]> _sourceBreakpoints = new(StringComparer.Ordinal);
@@ -605,12 +606,14 @@ public class DebugAdapter : IDapRequestHandler
 			_enableEditAndContinue = GetConfigValue<bool?>(config, "enableEditAndContinue") ?? false;
 			_decompileExternalCode = GetConfigValue<bool?>(config, "decompileExternalCode") ?? true;
 			_suppressJitOptimization = GetConfigValue<bool?>(config, "suppressJitOptimization") ?? false;
+			_nativeDebugging = GetConfigValue<bool?>(config, "nativeDebugging") ?? false;
 			_clientSymbolsTimeout = GetConfigValue<int?>(config, "clientSymbolsTimeoutMs") is int timeoutMs && timeoutMs > 0
 				? TimeSpan.FromMilliseconds(timeoutMs)
 				: ManagedDebugger.DefaultClientSymbolsTimeout;
 			_debugger.EnableEditAndContinue = _enableEditAndContinue;
 			_debugger.DecompileExternalCode = _decompileExternalCode;
 			_debugger.SuppressJitOptimization = _suppressJitOptimization;
+			_debugger.NativeDebugging = _nativeDebugging;
 			_debugger.ClientSymbolsTimeout = _clientSymbolsTimeout;
 			ApplyExpressionEvaluationOptions(config);
 			if (string.IsNullOrEmpty(dumpPath) is false)
@@ -694,12 +697,14 @@ public class DebugAdapter : IDapRequestHandler
 			_enableEditAndContinue = GetConfigValue<bool?>(config, "enableEditAndContinue") ?? false;
 			_decompileExternalCode = GetConfigValue<bool?>(config, "decompileExternalCode") ?? true;
 			_suppressJitOptimization = GetConfigValue<bool?>(config, "suppressJitOptimization") ?? false;
+			_nativeDebugging = GetConfigValue<bool?>(config, "nativeDebugging") ?? false;
 			_clientSymbolsTimeout = GetConfigValue<int?>(config, "clientSymbolsTimeoutMs") is int timeoutMs && timeoutMs > 0
 				? TimeSpan.FromMilliseconds(timeoutMs)
 				: ManagedDebugger.DefaultClientSymbolsTimeout;
 			_debugger.EnableEditAndContinue = _enableEditAndContinue;
 			_debugger.DecompileExternalCode = _decompileExternalCode;
 			_debugger.SuppressJitOptimization = _suppressJitOptimization;
+			_debugger.NativeDebugging = _nativeDebugging;
 			_debugger.ClientSymbolsTimeout = _clientSymbolsTimeout;
 			ApplyExpressionEvaluationOptions(config);
 			var debuggerLibraryDirectory = GetConfigValue<string>(config, "debuggerLibraryDirectory");
@@ -745,6 +750,7 @@ public class DebugAdapter : IDapRequestHandler
 				_debugger.EnableEditAndContinue = _enableEditAndContinue;
 				_debugger.DecompileExternalCode = _decompileExternalCode;
 				_debugger.SuppressJitOptimization = _suppressJitOptimization;
+				_debugger.NativeDebugging = _nativeDebugging;
 				_debugger.ClientSymbolsTimeout = _clientSymbolsTimeout;
 				SubscribeToDebuggerEvents();
 				if (_lastDump is var (dumpPath, open, moduleDirectories))

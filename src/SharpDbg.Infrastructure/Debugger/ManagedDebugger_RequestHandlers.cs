@@ -7,6 +7,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using SharpDbg.Infrastructure.Debugger.ExpressionEvaluator;
 using SharpDbg.Infrastructure.Debugger.ExpressionEvaluator.Compiler;
+using SharpDbg.Infrastructure.Debugger.MixedMode;
 using SharpDbg.Infrastructure.Debugger.Models;
 using SharpDbg.Infrastructure.Debugger.Models.Response;
 using SharpDbg.Infrastructure.Debugger.PresentationHintModels;
@@ -183,6 +184,7 @@ public partial class ManagedDebugger
 		if (bp is null) return false;
 		var removed = _breakpointManager.RemoveBreakpoint(id);
 		foreach (var corBreakpoint in bp.CorBreakpoints) DeactivateIfUnused(corBreakpoint);
+		UpdateNativeBreakpoints();
 		return removed;
 	}
 
@@ -310,6 +312,7 @@ public partial class ManagedDebugger
 		ClearStopState();
 		RestoreThreadStatesAfterEvaluations();
 		ForgetReportedHitUnlessQueued();
+		PrepareNativeContinue();
 
 		CorProcess.Continue(false);
 	}
@@ -414,6 +417,7 @@ public partial class ManagedDebugger
 			result.Add(bp);
 		}
 
+		UpdateNativeBreakpoints();
 		return result;
 	}
 
@@ -507,6 +511,8 @@ public partial class ManagedDebugger
 				threadInfo.Name ??= threadInfo.Thread.GetThreadNameOrNull();
 				result.Add((id, threadInfo.Name ?? (id == _mainThreadId ? "Main Thread" : "<No Name>")));
 			}
+			// One that never ran managed code is listed while the program is stopped on it
+			if (_run is RunState.Stopped { ThreadId: var stopped } && _native is not null && _threads.ContainsKey(stopped) is false) result.Add((stopped, "<Native Thread>"));
 		}
 		catch (Exception ex)
 		{
@@ -523,7 +529,7 @@ public partial class ManagedDebugger
 	{
 		var result = new List<StackFrameInfo>();
 
-		if (TryGetThread(threadIdInt) is not { } thread) return result;
+		if (TryGetThread(threadIdInt) is not { } thread) return GetNativeThreadStackTrace(threadIdInt, startFrame, levels);
 
 		// A stackTrace request that never returns hangs the client with nothing in the log (seen on linux-arm64 after a step
 		// over an await in a .NET 11 async method). Name the phase it is stuck in, without logging anything when it is quick.
@@ -542,13 +548,23 @@ public partial class ManagedDebugger
 			var framesForSyntheticAsyncFrames = new List<(int physicalDepth, ICorDebugFrame frame)>();
 			var threadId = new ThreadId(threadIdInt);
 			ICorDebugFrame? next = null;
-			foreach (var (physicalDepth, frame) in EnumerateFramesForThread(thread).AsValueEnumerable().Index())
+			foreach (var (physicalDepth, managedFrame, nativeFrame) in EnumerateMixedStack(thread))
 			{
+				if (nativeFrame is not null)
+				{
+					if (index >= endFrame) return result;
+					if (index >= startFrame) result.Add(CreateNativeStackFrameInfo(_frameReferenceManager.GetOrCreateNativeFrameId(threadId, index, nativeFrame), nativeFrame));
+					index++;
+					continue;
+				}
+				var frame = managedFrame!;
 				var above = next;
 				next = frame;
 				framesForSyntheticAsyncFrames.Add((physicalDepth, frame));
 				Volatile.Write(ref phase, $"enumerating physical frames (at depth {physicalDepth})");
 				if (IsHiddenRuntimeFrame(frame)) continue;
+				// The runtime's code for the call of a native function, which is shown itself
+				if (_native is not null && frame is not ICorDebugILFrame and ICorDebugNativeFrame) continue;
 				if (index >= endFrame) return result;
 				if (index >= startFrame)
 				{
@@ -617,6 +633,7 @@ public partial class ManagedDebugger
 
 	public StackFrameInfo ResolveStackFrame(int frameId)
 	{
+		if (_frameReferenceManager.GetNativeFrameById(frameId) is var (_, nativeFrame)) return CreateNativeStackFrameInfo(frameId, nativeFrame);
 		var syntheticFrame = _frameReferenceManager.GetSyntheticAsyncFrameById(frameId);
 		if (syntheticFrame is not null) return CreateSyntheticAsyncStackFrameInfo(frameId, syntheticFrame.Value.threadId, syntheticFrame.Value.physicalFrameStackDepth, syntheticFrame.Value.frame, decompileIfNeeded: true);
 		var frameInfo = _frameReferenceManager.GetFrameInfoById(frameId) ?? throw new ArgumentException($"Unknown stack frame ID '{frameId}'.", nameof(frameId));
@@ -713,6 +730,11 @@ public partial class ManagedDebugger
 	{
 		var result = new List<ScopeInfo>();
 
+		if (_frameReferenceManager.GetNativeFrameById(frameId) is var (nativeThreadId, nativeFrame))
+		{
+			result.Add(new ScopeInfo { Name = "Locals", VariablesReference = CreateNativeReference(nativeThreadId, new NativeReference(nativeFrame, null, "")), Expensive = false });
+			return result;
+		}
 		var syntheticFrame = _frameReferenceManager.GetSyntheticAsyncFrameById(frameId);
 		if (syntheticFrame is not null)
 		{
@@ -798,7 +820,11 @@ public partial class ManagedDebugger
 		if (variablesReferenceNullable is not {} variablesReference) throw new ArgumentException("Invalid variables reference");
 		try
 		{
-			if (variablesReference.ReferenceKind is StoredReferenceKind.Scope)
+			if (variablesReference.ReferenceKind is StoredReferenceKind.Native)
+			{
+				AddNativeVariables(result, variablesReference.ThreadId, variablesReferenceInt);
+			}
+			else if (variablesReference.ReferenceKind is StoredReferenceKind.Scope)
 			{
 				var ilFrame = GetIlFrameForThreadIdAndStackDepth(variablesReference.ThreadId, variablesReference.FrameStackDepth);
 				var corDebugFunction = ilFrame.Function;
@@ -871,6 +897,7 @@ public partial class ManagedDebugger
 	{
 		_logger?.Invoke($"Evaluate: {expression}");
 		if (frameId is null or 0) throw new InvalidOperationException("Frame ID is required for evaluation");
+		if (_frameReferenceManager.GetNativeFrameById(frameId.Value) is var (nativeThreadId, nativeFrame)) return EvaluateNative(expression, nativeThreadId, nativeFrame, hex);
 		if (_frameReferenceManager.GetSyntheticAsyncFrameById(frameId.Value) is not null)
 			throw new InvalidOperationException("Expression evaluation is not supported for synthetic async caller frames");
 
@@ -950,6 +977,7 @@ public partial class ManagedDebugger
 			{
 				_logger?.Invoke($"Error terminating process: {ex.Message}");
 			}
+			if (_native is not null) KillNativeProgram();
 		}
 		Dispose();
 	}
@@ -960,6 +988,12 @@ public partial class ManagedDebugger
 	public void Disconnect(bool terminateDebuggee)
 	{
 		_logger?.Invoke($"Disconnect (terminate: {terminateDebuggee})");
+		if (terminateDebuggee is false && _native is not null)
+		{
+			// The runtime's interface cannot leave a program whose native code it debugs
+			OnImportantOutput?.Invoke("The program ends with the debug session, as its native code is debugged too.\n");
+			terminateDebuggee = true;
+		}
 
 		if (terminateDebuggee)
 		{
@@ -979,6 +1013,7 @@ public partial class ManagedDebugger
 	public async Task<ExceptionInfo> ExceptionInfo(ThreadId threadId)
 	{
 		_logger?.Invoke($"ExceptionInfo for thread {threadId.Value}");
+		if (_nativeException is { } nativeException && nativeException.ThreadId == threadId.Value) return DescribeNativeException(nativeException);
 		var thread = GetThread(threadId);
 		if (thread.TryGetCurrentException(out var currentException) is not Cor.S_OK)
 		{

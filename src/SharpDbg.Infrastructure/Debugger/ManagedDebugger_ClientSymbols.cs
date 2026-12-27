@@ -27,6 +27,9 @@ public partial class ManagedDebugger
 	/// </summary>
 	public bool SuppressJitOptimization { get; set; }
 
+	/// <summary>Whether C++ code is debugged too, on Windows x64. Set before the launch or attach. The program then ends with the session</summary>
+	public bool NativeDebugging { get; set; }
+
 	/// <summary>How long a thread waits for the client to supply symbols before the module is treated as having none.</summary>
 	public TimeSpan ClientSymbolsTimeout { get; set; } = DefaultClientSymbolsTimeout;
 

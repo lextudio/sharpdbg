@@ -38,6 +38,8 @@ public partial class FrameReferenceManager
 			_referencesByThreadAndFrameStackDepth.Clear();
 			_syntheticAsyncFrameReferences.Clear();
 			_syntheticAsyncFrameReferencesByPhysicalFrame.Clear();
+			_nativeFrames.Clear();
+			_nativeFrameIds.Clear();
 			_nextFrameId = 1;
 		}
 	}

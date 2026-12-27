@@ -31,6 +31,28 @@ public partial class ModuleMetadataReader
 		return result;
 	}
 
+	/// <summary>A native function that IL calls: at an address of this image (C++/CLI), or by name in a library (DllImport)</summary>
+	public readonly record struct NativeCallee(uint Address, string? Library, string Name);
+
+	/// <summary>The native functions called in a range of a method's IL</summary>
+	public IReadOnlyList<NativeCallee> GetNativeCallees(int methodToken, int startOffset, int endOffset)
+	{
+		var result = new List<NativeCallee>();
+		foreach (var instruction in Instructions(methodToken) ?? [])
+		{
+			if (instruction.Offset < startOffset || instruction.Offset >= endOffset || IsCall(instruction.OpCode) is false || instruction.Operand is not int token) continue;
+			var handle = MetadataTokens.EntityHandle(token);
+			if (handle.Kind is not HandleKind.MethodDefinition) continue;
+			var method = _peMetadataReader.GetMethodDefinition((MethodDefinitionHandle)handle);
+			var name = _peMetadataReader.GetString(method.Name);
+			if ((method.ImplAttributes & MethodImplAttributes.CodeTypeMask) is MethodImplAttributes.Native && method.RelativeVirtualAddress is not 0)
+				result.Add(new NativeCallee((uint)method.RelativeVirtualAddress, null, name));
+			else if ((method.Attributes & MethodAttributes.PinvokeImpl) is not 0 && method.GetImport() is { Module.IsNil: false } import)
+				result.Add(new NativeCallee(0, _peMetadataReader.GetString(_peMetadataReader.GetModuleReference(import.Module).Name), _peMetadataReader.GetString(import.Name)));
+		}
+		return result;
+	}
+
 	/// <summary>
 	/// The offset that stands for the call a frame waits for, in the part of its IL the machine code of the call is mapped to. Precompiled
 	/// code has few mapped offsets, so such a part can cover several statements

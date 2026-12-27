@@ -23,6 +23,7 @@ public partial class ManagedDebugger
 		_step = StepState.Idle.Instance;
 		_deferredBreakpointHits.Clear();
 		step.CorStepper?.TryDeactivate();
+		EndNativeStep();
 		if (step.CorBreakpoint is { } corBreakpoint) DeactivateIfUnused(corBreakpoint);
 		if (step is StepState.AwaitingResume { AsyncId: var asyncId })
 		{
@@ -68,6 +69,7 @@ public partial class ManagedDebugger
 		}
 		// Fail the request, so the client is told, rather than answering as if the step had started
 		ThrowIfFrozen(threadId);
+		if (TryStartNativeStep(threadId, stepType, singleThread, byInstruction)) return;
 		var thread = GetThread(new ThreadId(threadId));
 		if (thread.ActiveFrame is not ICorDebugILFrame) throw new InvalidOperationException("Active frame is not an IL frame");
 		if (_step is not StepState.Idle) throw new InvalidOperationException("A step operation is already in progress");
@@ -77,6 +79,7 @@ public partial class ManagedDebugger
 		StartStep(byInstruction ? CreateInstructionStep(thread, stepType is StepType.StepIn)
 			: await _asyncStepper.TryCreateAsyncStep(thread, stepType) ?? new StepState.Simple(CreateStepper(thread, stepType)));
 		if (stepType is not StepType.StepOut && byInstruction is false) TryWatchReturnValues(thread, stepType);
+		if (stepType is StepType.StepIn && byInstruction is false && target is null) StopAtNativeCallees(thread);
 		try
 		{
 			ContinueFromStop(threadId, singleThread);

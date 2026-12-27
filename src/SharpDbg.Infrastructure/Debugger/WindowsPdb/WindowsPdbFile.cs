@@ -35,7 +35,7 @@ internal sealed class WindowsPdbMethod
 /// Reads the managed methods of a Windows PDB (the MSF format): the C++ compiler writes nothing else for C++/CLI, and old
 /// compilers of C# and Visual Basic wrote it too. Everything about native code is skipped. Runs on every system, unlike Microsoft's reader.
 /// </summary>
-internal sealed class WindowsPdbFile
+internal sealed partial class WindowsPdbFile
 {
 	private const ushort S_END = 0x0006, S_BLOCK32 = 0x1103, S_MANSLOT = 0x1120, S_GMANPROC = 0x112a, S_LMANPROC = 0x112b;
 	private const uint DEBUG_S_LINES = 0xf2, DEBUG_S_FILECHKSMS = 0xf4;
@@ -156,19 +156,8 @@ internal sealed class WindowsPdbFile
 		var debugHeader = 64 + modulesSize + Int32(dbi, 28) + Int32(dbi, 32) + Int32(dbi, 36) + Int32(dbi, 40) + Int32(dbi, 52);
 		var debugHeaderSize = Int32(dbi, 48);
 
-		var position = 64;
-		while (position < 64 + modulesSize)
-		{
-			var stream = UInt16(dbi, position + 34);
-			var symbolsSize = Int32(dbi, position + 36);
-			var oldLinesSize = Int32(dbi, position + 40);
-			var linesSize = Int32(dbi, position + 44);
-			position += 64;
-			position = EndOfName(dbi, position);
-			position = EndOfName(dbi, position);
-			position = Align(position);
+		foreach (var (stream, symbolsSize, oldLinesSize, linesSize) in EnumerateModules(dbi, modulesSize))
 			if (stream is not NoStream && symbolsSize > 4) ReadModule(ReadStream(stream), symbolsSize, symbolsSize + oldLinesSize, linesSize);
-		}
 
 		// The linker numbers the methods anew and leaves the numbers of the object files in the symbols
 		const int TokenMap = 6;
@@ -180,6 +169,16 @@ internal sealed class WindowsPdbFile
 		{
 			var row = method.Token & 0xffffff;
 			if (4 * row + 4 <= tokenMap.Length) method.Token = 0x06000000 | Int32(tokenMap, 4 * row);
+		}
+	}
+
+	private static IEnumerable<(ushort Stream, int SymbolsSize, int OldLinesSize, int LinesSize)> EnumerateModules(byte[] dbi, int modulesSize)
+	{
+		for (var position = 64; position < 64 + modulesSize;)
+		{
+			var module = position;
+			position = Align(EndOfName(dbi, EndOfName(dbi, position + 64)));
+			yield return (UInt16(dbi, module + 34), Int32(dbi, module + 36), Int32(dbi, module + 40), Int32(dbi, module + 44));
 		}
 	}
 
@@ -244,6 +243,25 @@ internal sealed class WindowsPdbFile
 
 	private void ReadLines(byte[] stream, int start, int end, Dictionary<(ushort, uint), List<WindowsPdbMethod>> methods)
 	{
+		var files = ReadFiles(stream, start, end);
+		foreach (var (kind, position, size) in Subsections(stream, start, end))
+		{
+			if (kind is not DEBUG_S_LINES) continue;
+			if (methods.TryGetValue((UInt16(stream, position + 4), UInt32(stream, position)), out var candidates) is false) continue;
+			// Methods with one address have a section each, in the order of the methods
+			var method = candidates.Find(candidate => candidate.Lines.Count is 0) ?? candidates[^1];
+			foreach (var (offset, file, line, columns) in ReadLineEntries(stream, position, size))
+			{
+				var startLine = (int)(line & 0xffffff);
+				method.Lines.Add(new WindowsPdbLine(offset, files[file], startLine, (int)(columns & 0xffff), startLine + (int)((line >> 24) & 0x7f), (int)(columns >> 16)));
+			}
+			// Visual Basic's compiler gave a block's last instruction, the others the one after it
+			if (method.Lines is [var first, ..] && first.Document.Language == VisualBasicLanguage) IncludeEnds(method.Scope);
+		}
+	}
+
+	private Dictionary<int, WindowsPdbDocument> ReadFiles(byte[] stream, int start, int end)
+	{
 		var files = new Dictionary<int, WindowsPdbDocument>();
 		foreach (var (kind, position, size) in Subsections(stream, start, end))
 		{
@@ -255,33 +273,23 @@ internal sealed class WindowsPdbFile
 				entry = position + Align(entry - position + 6 + length);
 			}
 		}
+		return files;
+	}
 
-		foreach (var (kind, position, size) in Subsections(stream, start, end))
+	/// <returns>The columns hold the start in their lower half and the end in the upper one, 0 when the compiler wrote none</returns>
+	private static IEnumerable<(int Offset, int File, uint Line, uint Columns)> ReadLineEntries(byte[] stream, int position, int size)
+	{
+		var hasColumns = (UInt16(stream, position + 6) & 1) is not 0;
+		for (var block = position + 12; block + 12 <= position + size;)
 		{
-			if (kind is not DEBUG_S_LINES) continue;
-			if (methods.TryGetValue((UInt16(stream, position + 4), UInt32(stream, position)), out var candidates) is false) continue;
-			// Methods with one address have a section each, in the order of the methods
-			var method = candidates.Find(candidate => candidate.Lines.Count is 0) ?? candidates[^1];
-			var hasColumns = (UInt16(stream, position + 6) & 1) is not 0;
-			for (var block = position + 12; block + 12 <= position + size;)
-			{
-				var count = Int32(stream, block + 4);
-				var document = files[Int32(stream, block)];
-				var lines = block + 12;
-				var columns = lines + 8 * count;
-				for (var i = 0; i < count; i++)
-				{
-					var line = UInt32(stream, lines + 8 * i + 4);
-					var startLine = (int)(line & 0xffffff);
-					method.Lines.Add(new WindowsPdbLine(
-						Int32(stream, lines + 8 * i), document,
-						startLine, hasColumns ? UInt16(stream, columns + 4 * i) : 0,
-						startLine + (int)((line >> 24) & 0x7f), hasColumns ? UInt16(stream, columns + 4 * i + 2) : 0));
-				}
-				block = columns + (hasColumns ? 4 * count : 0);
-			}
-			// Visual Basic's compiler gave a block's last instruction, the others the one after it
-			if (method.Lines is [var first, ..] && first.Document.Language == VisualBasicLanguage) IncludeEnds(method.Scope);
+			var file = Int32(stream, block);
+			var count = Int32(stream, block + 4);
+			if (count < 0 || count > size / 8) throw new BadImageFormatException("The lines of the Windows PDB are damaged.");
+			var lines = block + 12;
+			var columns = lines + 8 * count;
+			for (var i = 0; i < count; i++)
+				yield return (Int32(stream, lines + 8 * i), file, UInt32(stream, lines + 8 * i + 4), hasColumns ? UInt32(stream, columns + 4 * i) : 0);
+			block = columns + (hasColumns ? 4 * count : 0);
 		}
 	}
 

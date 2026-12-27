@@ -19,6 +19,7 @@ public partial class ManagedDebugger
 	{
 		_logger?.Invoke($"SetVariable: {name} = {value}");
 		if (_variableManager.GetReference(variablesReferenceInt) is not { } variablesReference) throw new ArgumentException("Invalid variables reference");
+		if (variablesReference.ReferenceKind is StoredReferenceKind.Native) throw new InvalidOperationException("Variables of native code cannot be changed");
 		// Boxes a $ReturnValue the new value names, as code that runs in the debuggee once the target is known can invalidate it
 		await GetAliases(value, GetThread(variablesReference.ThreadId));
 		var frame = GetIlFrameForThreadIdAndStackDepth(variablesReference.ThreadId, variablesReference.FrameStackDepth);

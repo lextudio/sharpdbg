@@ -14,6 +14,7 @@ public enum StoredReferenceKind
 	ArrayRange,
 	ReturnValues, // What the calls of the last step returned
 	Registers, // The registers of a frame
+	Native, // Variables or a value of native code
 }
 
 public readonly record struct ThreadId

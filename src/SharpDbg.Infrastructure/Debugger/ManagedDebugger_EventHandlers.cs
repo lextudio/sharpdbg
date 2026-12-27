@@ -151,7 +151,7 @@ public partial class ManagedDebugger
 		// EnC is enabled for assemblies/projects that are authored by the user, so we can use it as a heuristic to determine if this is user code or system code.
 		var isUserCode = corModule.JITCompilerFlags is CorDebugJITCompilerFlags.CORDEBUG_JIT_DISABLE_OPTIMIZATION or CorDebugJITCompilerFlags.CORDEBUG_JIT_ENABLE_ENC;
 		// Not a library with native code (C++/CLI): the runtime can edit pure IL only
-		if (IsDump is false && EnableEditAndContinue && isUserCode && metadataReader.HasSymbols && metadataReader.IsILOnly)
+		if (IsDump is false && EnableEditAndContinue && isUserCode && metadataReader.HasSymbols && metadataReader.HasNativeCode is false)
 		{
 			var encHr = corModule.TrySetJITCompilerFlags(CorDebugJITCompilerFlags.CORDEBUG_JIT_ENABLE_ENC);
 			_logger?.Invoke($"  SetJITCompilerFlags(ENABLE_ENC) = 0x{encHr:X8}");
@@ -170,6 +170,7 @@ public partial class ManagedDebugger
 
 		var moduleInfo = new ModuleInfo(++_lastModuleId, corModule, modulePath, metadataReader, isUserCode);
 		_modules[baseAddress] = moduleInfo;
+		if (metadataReader.HasNativeCode) _native?.AddModule(modulePath, baseAddress.Value);
 		// Symbols the client provided before the module was loaded: its breakpoints in them bind as the module loads
 		if (HasProvidedSymbols(moduleInfo) && TryGetClientSymbols(moduleInfo)) moduleInfo.SymbolsFromDecompiled = true;
 		ForgetRemapPlans(baseAddress);

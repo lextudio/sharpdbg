@@ -35,8 +35,8 @@ public partial class ModuleMetadataReader : IDisposable
 	/// <summary>Whether the module's sources are in Visual Basic, as its symbols say: without them there is no source to show and C# is assumed.</summary>
 	internal bool IsVisualBasic => _pdbMetadataReader is { } pdb && (_isVisualBasic ??= pdb.Documents.Any(document => pdb.GetGuid(pdb.GetDocument(document).Language) == VisualBasicLanguage));
 	public bool HasSymbols => _pdbMetadataReader is not null;
-	/// <summary>False for a library that also has native code, as C++/CLI makes.</summary>
-	public bool IsILOnly => _peReader.PEHeaders.CorHeader is { } header && header.Flags.HasFlag(CorFlags.ILOnly);
+	/// <summary>Whether it is a library of C++/CLI with machine code of its own. Precompiled IL (ReadyToRun) is something else.</summary>
+	public bool HasNativeCode => _peReader.PEHeaders.CorHeader is { } header && (header.Flags & (CorFlags.ILOnly | CorFlags.ILLibrary)) is 0;
 	// Null for an embedded PDB
 	public string? SymbolFilePath { get; private set; }
 
@@ -166,7 +166,6 @@ public partial class ModuleMetadataReader : IDisposable
 
 			// Look for debug directory entries
 			DebugDirectoryEntry codeViewEntry = default;
-			DebugDirectoryEntry windowsCodeViewEntry = default;
 			DebugDirectoryEntry embeddedPdbEntry = default;
 
 			foreach (var entry in peReader.ReadDebugDirectory())
@@ -178,10 +177,6 @@ public partial class ModuleMetadataReader : IDisposable
 					if (entry.MinorVersion == PortableCodeViewVersionMagic)
 					{
 						codeViewEntry = entry;
-					}
-					else
-					{
-						windowsCodeViewEntry = entry;
 					}
 				}
 				else if (entry.Type == DebugDirectoryEntryType.EmbeddedPortablePdb)
@@ -202,9 +197,9 @@ public partial class ModuleMetadataReader : IDisposable
 				result.TryLoadEmbeddedPdb(embeddedPdbEntry);
 			}
 
-			if (result.HasSymbols is false && windowsCodeViewEntry.DataSize != 0)
+			if (result.HasSymbols is false)
 			{
-				result.TryLoadWindowsPdb(windowsCodeViewEntry, assemblyPath);
+				result.TryLoadWindowsPdb(assemblyPath);
 			}
 
 			return result;
@@ -265,29 +260,41 @@ public partial class ModuleMetadataReader : IDisposable
 	/// Loads the Windows PDB that the image names, which the C++ compiler writes for C++/CLI. It is converted to a portable
 	/// one in memory, so that everything else reads one format only.
 	/// </summary>
-	private bool TryLoadWindowsPdb(DebugDirectoryEntry codeViewEntry, string? assemblyPath)
+	private bool TryLoadWindowsPdb(string? assemblyPath)
 	{
 		try
 		{
-			var codeViewData = _peReader.ReadCodeViewDebugDirectoryData(codeViewEntry);
-			var besideAssembly = Path.GetDirectoryName(assemblyPath) is { } directory
-				? Path.Combine(directory, codeViewData.Path[(codeViewData.Path.LastIndexOfAny(['/', '\\']) + 1)..])
-				: null;
-			// The linker leaves the PDB where it built the library, which may have been copied without it
-			foreach (var pdbPath in new[] { besideAssembly, codeViewData.Path })
-			{
-				// Not one on another machine: a file does not decide which servers a debugger talks to
-				if (pdbPath is null || (pdbPath != besideAssembly && IsNetworkPath(pdbPath)) || File.Exists(pdbPath) is false || ReadWindowsPdb(pdbPath) is not { } pdb) continue;
-				if (pdb.Id != codeViewData.Guid || pdb.Age != codeViewData.Age) continue;
-				SetPdbProvider(WindowsPdbConverter.Convert(pdb, _peMetadataReader), pdbPath);
-				return true;
-			}
-			return false;
+			if (FindWindowsPdb(_peReader, assemblyPath) is not var (pdb, path)) return false;
+			SetPdbProvider(WindowsPdbConverter.Convert(pdb, _peMetadataReader), path);
+			return true;
 		}
 		catch (Exception ex) when (ex is BadImageFormatException or IOException or UnauthorizedAccessException)
 		{
 			return false;
 		}
+	}
+
+	/// <summary>The Windows PDB of an image, managed or not; null when there is none that belongs to it</summary>
+	internal static WindowsPdbFile? TryReadWindowsPdb(PEReader image, string imagePath) => FindWindowsPdb(image, imagePath)?.Pdb;
+
+	private static (WindowsPdbFile Pdb, string Path)? FindWindowsPdb(PEReader image, string? imagePath)
+	{
+		// A portable PDB has a mark in the version of its entry
+		foreach (var entry in image.ReadDebugDirectory().Where(entry => entry is { Type: DebugDirectoryEntryType.CodeView, IsPortableCodeView: false }))
+		{
+			var codeViewData = image.ReadCodeViewDebugDirectoryData(entry);
+			var besideImage = Path.GetDirectoryName(imagePath) is { } directory
+				? Path.Combine(directory, codeViewData.Path[(codeViewData.Path.LastIndexOfAny(['/', '\\']) + 1)..])
+				: null;
+			// The linker leaves the PDB where it built the library, which may have been copied without it
+			foreach (var pdbPath in new[] { besideImage, codeViewData.Path })
+			{
+				// Not one on another machine: a file does not decide which servers a debugger talks to
+				if (pdbPath is null || (pdbPath != besideImage && IsNetworkPath(pdbPath)) || File.Exists(pdbPath) is false || ReadWindowsPdb(pdbPath) is not { } pdb) continue;
+				if (pdb.Id == codeViewData.Guid && pdb.Age == codeViewData.Age) return (pdb, pdbPath);
+			}
+		}
+		return null;
 	}
 
 	/// <summary>Whether Windows may ask another machine for the path: it starts with two separators of either kind.</summary>

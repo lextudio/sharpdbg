@@ -39,4 +39,8 @@
     <ProjectReference Include="..\ICorDebugSharp.Net10\ICorDebugSharp.Net10.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="SharpDbg.Cli.Tests" />
+  </ItemGroup>
+
 </Project>

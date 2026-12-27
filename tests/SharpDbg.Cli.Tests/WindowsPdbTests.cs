@@ -23,7 +23,7 @@ public sealed class WindowsPdbTests : IDisposable
 	{
 		using var module = ModuleMetadataReader.TryLoad(Library)!;
 		module.HasSymbols.Should().BeTrue();
-		module.IsILOnly.Should().BeFalse();
+		module.HasNativeCode.Should().BeTrue();
 		var source = module.GetSourceFiles().Single(path => path.EndsWith("Lib.cpp", StringComparison.OrdinalIgnoreCase));
 
 		// int doubled = value * 2; in Counter::Sum

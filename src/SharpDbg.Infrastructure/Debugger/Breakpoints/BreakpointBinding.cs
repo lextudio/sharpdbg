@@ -38,6 +38,9 @@ public closed record BreakpointBinding
 			: Bindings;
 	}
 
+	/// <summary>A source breakpoint bound to a line of C++, at every address that has the line's code</summary>
+	public sealed record NativeBound(ulong ModuleBaseAddress, int Line, ImmutableArray<ulong> Addresses) : BreakpointBinding;
+
 	/// <summary>A breakpoint bound to one machine instruction of the module's code</summary>
 	public sealed record AddressBound(ICorDebugFunctionBreakpoint CorBreakpoint, CORDB_ADDRESS ModuleBaseAddress) : BreakpointBinding;
 }
