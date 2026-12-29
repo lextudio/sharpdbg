@@ -353,7 +353,8 @@ public partial class ManagedDebugger
 			// Nothing awaits this task: tell the client, or it shows a session that never attached as running
 			using (await DapRequestAndRuntimeEventLock.LockAsync())
 			{
-				if (_session is SessionState.Attaching) FailAttach(processId, ex);
+				if (_session is SessionState.Attaching && ex is TimeoutException) EndAttach(processId);
+				else if (_session is SessionState.Attaching) FailAttach(processId, ex);
 				else _logger?.Invoke($"Error attaching to process {processId}: {ex}");
 			}
 			return;
@@ -371,6 +372,16 @@ public partial class ManagedDebugger
 			OnProcessStarted?.Invoke(processId, name, true);
 			SendAllBreakpointEvents();
 		}
+	}
+
+	/// <summary>The process ended before it loaded the .NET runtime. Its exit code is unknown: it is not this process's child</summary>
+	private void EndAttach(int processId)
+	{
+		_session = SessionState.Ended.Instance;
+		_logger?.Invoke($"Process {processId} ended before it loaded the .NET runtime");
+		OnOutput?.Invoke($"Process {processId} ended before it loaded the .NET runtime.\n", true);
+		OnExited?.Invoke(null);
+		OnTerminated?.Invoke();
 	}
 
 	private void FailAttach(int processId, Exception ex)

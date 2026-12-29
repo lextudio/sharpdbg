@@ -1,3 +1,4 @@
+using Microsoft.Diagnostics.NETCore.Client;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -103,6 +104,18 @@ public partial class ManagedDebugger
 			SendAllBreakpointEvents();
 			return;
 		}
+		// Not a failed launch: a native program that ends without loading the .NET runtime, or a .NET host that found no runtime
+		catch (Exception ex) when (ex is ServerNotAvailableException or TimeoutException && _session is SessionState.LaunchRequested && process.HasExited)
+		{
+			_logger?.Invoke($"Process {process.Id} ended before it loaded the .NET runtime");
+			await WaitForRemainingOutput();
+			var exitCode = process.ExitCode;
+			process.Dispose();
+			_session = SessionState.Ended.Instance;
+			OnExited?.Invoke(exitCode);
+			OnTerminated?.Invoke();
+			return;
+		}
 		catch when (_session is not SessionState.Debugging { DebuggeeProcess: var debuggee } || !ReferenceEquals(debuggee, process))
 		{
 			try
@@ -118,6 +131,19 @@ public partial class ManagedDebugger
 				process.Dispose();
 			}
 			throw;
+		}
+
+		// A child that lives on can hold the output open, so not for as long as it takes
+		async Task WaitForRemainingOutput()
+		{
+			using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+			try
+			{
+				await process.WaitForExitAsync(timeout.Token);
+			}
+			catch (OperationCanceledException)
+			{
+			}
 		}
 
 		// The DataReceived callbacks run on background threads - a throwing subscriber (e.g. a disposed protocol layer) must not crash the adapter
@@ -254,7 +280,15 @@ public partial class ManagedDebugger
 			case SessionState.LaunchRequested { LaunchInfo: { LaunchRequestConsoleType: LaunchRequestConsoleType.ExternalTerminal or LaunchRequestConsoleType.IntegratedTerminal } launchInfo }:
 				var launchedProcessId = await Task.Run(() => SendRunInTerminalRequest.Invoke(launchInfo)); // get off the dispatcher thread
 				StartAttach(launchedProcessId);
-				await DiagnosticClientHelper.DiagnosticClientResumeRuntime(launchedProcessId);
+				try
+				{
+					await DiagnosticClientHelper.DiagnosticClientResumeRuntime(launchedProcessId);
+				}
+				catch (ServerNotAvailableException ex)
+				{
+					// The program ended first: the attach that waits for its runtime ends the session
+					_logger?.Invoke($"Process {launchedProcessId} cannot be resumed: {ex.Message}");
+				}
 				break;
 			case SessionState.LaunchRequested { LaunchInfo: var launchInfo }:
 				if (InProcessLauncher is not null) PerformInProcessLaunch(InProcessLauncher, launchInfo);

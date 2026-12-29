@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using SharpDbg.DapProtocol;
 using SharpDbg.Cli.Tests.Helpers;
@@ -127,5 +128,38 @@ public class LaunchTests(ITestOutputHelper testOutputHelper)
 			.WithScopesRequest(topFrame.Id, out var scopesResponse)
 			.WithVariablesRequest(scopesResponse.Scopes.Single().VariablesReference, out var variables);
 		variables.Should().Contain(variable => variable.Name == "test");
+	}
+
+	[Fact]
+	public async Task Launch_OfAProgramThatEndsWithoutLoadingDotNet_EndsTheSession()
+	{
+		var (host, adapter) = TestHelper.GetLaunchDebugProtocolHostInProc(testOutputHelper);
+		using var _ = adapter;
+		using var __ = host;
+		var launch = DebugAdapterProcessHelper.GetLaunchRequest(OperatingSystem.IsWindows() ? Path.Combine(Environment.SystemDirectory, "cmd.exe") : "/bin/sh", stopAtEntry: false);
+		launch.AdditionalProperties!["args"] = OperatingSystem.IsWindows() ? new JsonArray("/c", "echo hello& exit 3") : new JsonArray("-c", "echo hello; exit 3");
+
+		host.WithInitializeRequest().SendRequestSync(launch);
+		await host.WaitForInitializedEvent();
+		host.WithConfigurationDoneRequest();
+
+		await host.WaitForEvent<OutputEvent>(e => e.Output.Contains("hello"));
+		(await host.WaitForEvent<ExitedEvent>()).ExitCode.Should().Be(3);
+		await host.WaitForEvent<TerminatedEvent>();
+	}
+
+	[Fact]
+	public async Task Attach_ToAProgramThatEndsWithoutLoadingDotNet_EndsTheSession()
+	{
+		var (host, adapter) = TestHelper.GetLaunchDebugProtocolHostInProc(testOutputHelper);
+		using var _ = adapter;
+		using var __ = host;
+		using var program = System.Diagnostics.Process.Start(OperatingSystem.IsWindows() ? "ping" : "sleep", OperatingSystem.IsWindows() ? "-n 3 127.0.0.1" : "2");
+
+		host.WithInitializeRequest().WithAttachRequest(program.Id).WithConfigurationDoneRequest();
+
+		await host.WaitForEvent<OutputEvent>(e => e.Output.Contains($"Process {program.Id} ended"), TimeSpan.FromSeconds(20));
+		await host.WaitForEvent<ExitedEvent>();
+		await host.WaitForEvent<TerminatedEvent>();
 	}
 }
