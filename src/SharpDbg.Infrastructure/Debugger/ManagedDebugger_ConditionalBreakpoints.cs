@@ -17,7 +17,7 @@ public partial class ManagedDebugger
 			var frameStackDepth = new FrameStackDepth(0); // Top frame
 
 			var evalContext = new CompiledExpressionEvaluationContext(corThread, threadId, frameStackDepth);
-			using var result = await _expressionEvaluator.Evaluate(condition, evalContext);
+			using var result = await _expressionEvaluator.Evaluate(FromLanguageOfFrame(condition, threadId, frameStackDepth), evalContext);
 
 			if (result.Error is not null) return (false, result.Error);
 			return TryGetBoolean(result.Value) is { } isTrue ? (isTrue, null) : (false, "The breakpoint condition must evaluate to a boolean operation");

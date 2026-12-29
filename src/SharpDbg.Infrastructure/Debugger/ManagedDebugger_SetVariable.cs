@@ -22,6 +22,7 @@ public partial class ManagedDebugger
 		if (variablesReference.ReferenceKind is StoredReferenceKind.Native) throw new InvalidOperationException("Variables of native code cannot be changed");
 		// Boxes a $ReturnValue the new value names, as code that runs in the debuggee once the target is known can invalidate it
 		await GetAliases(value, GetThread(variablesReference.ThreadId));
+		value = FromLanguageOfFrame(value, variablesReference.ThreadId, variablesReference.FrameStackDepth);
 		var frame = GetIlFrameForThreadIdAndStackDepth(variablesReference.ThreadId, variablesReference.FrameStackDepth);
 		var visualBasic = IsVisualBasic(GetModuleInfoForModule(frame.Function.Module));
 		var (target, container) = GetAssignmentTarget(variablesReference, name, visualBasic);

@@ -59,7 +59,7 @@ public partial class ManagedDebugger
 		try
 		{
 			var evalContext = new CompiledExpressionEvaluationContext(corThread, threadId, frameStackDepth);
-			using var result = await _expressionEvaluator.Evaluate(expression, evalContext);
+			using var result = await _expressionEvaluator.Evaluate(FromLanguageOfFrame(expression, threadId, frameStackDepth), evalContext);
 			if (result.Error is not null) return FailedToEvaluate(result.Error);
 			var formatted = await FormatCorDebugValueAsync(ResolveCorDebugValue(result.Value!), threadId, frameStackDepth, escapeStringValue: noQuotes is false);
 			return formatted.Value;

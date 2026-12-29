@@ -31,9 +31,13 @@ public partial class ModuleMetadataReader : IDisposable
 	private Guid? _mvid;
 	internal Guid Mvid => _mvid ??= _peMetadataReader.GetGuid(_peMetadataReader.GetModuleDefinition().Mvid);
 	private static readonly Guid VisualBasicLanguage = new("3a12d0b8-c26c-11d0-b442-00a0244a1dd2");
+	private static readonly Guid FSharpLanguage = new("ab4f38c9-b6e6-43ba-be3b-58080b2ccce3");
 	private bool? _isVisualBasic;
+	private bool? _isFSharp;
 	/// <summary>Whether the module's sources are in Visual Basic, as its symbols say: without them there is no source to show and C# is assumed.</summary>
-	internal bool IsVisualBasic => _pdbMetadataReader is { } pdb && (_isVisualBasic ??= pdb.Documents.Any(document => pdb.GetGuid(pdb.GetDocument(document).Language) == VisualBasicLanguage));
+	internal bool IsVisualBasic => _pdbMetadataReader is { } pdb && (_isVisualBasic ??= HasDocumentIn(pdb, VisualBasicLanguage));
+	internal bool IsFSharp => _pdbMetadataReader is { } pdb && (_isFSharp ??= HasDocumentIn(pdb, FSharpLanguage));
+	private static bool HasDocumentIn(MetadataReader pdb, Guid language) => pdb.Documents.Any(document => pdb.GetGuid(pdb.GetDocument(document).Language) == language);
 	public bool HasSymbols => _pdbMetadataReader is not null;
 	/// <summary>Whether it is a library of C++/CLI with machine code of its own. Precompiled IL (ReadyToRun) is something else.</summary>
 	public bool HasNativeCode => _peReader.PEHeaders.CorHeader is { } header && (header.Flags & (CorFlags.ILOnly | CorFlags.ILLibrary)) is 0;

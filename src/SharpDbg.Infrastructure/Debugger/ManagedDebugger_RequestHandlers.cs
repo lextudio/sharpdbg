@@ -904,7 +904,7 @@ public partial class ManagedDebugger
 		var frameInfo = _frameReferenceManager.GetFrameInfoById(frameId.Value);
 		if (frameInfo is not var (threadId, frameStackDepth)) throw new InvalidOperationException("Frame ID does not exist");
 		var specifiers = FormatSpecifiers.Parse(expression, out var bareExpression);
-		return await EvaluateInFrame(bareExpression, threadId, frameStackDepth, specifiers: specifiers, hexByDefault: hex);
+		return await EvaluateInFrame(FromLanguageOfFrame(bareExpression, threadId, frameStackDepth), threadId, frameStackDepth, specifiers: specifiers, hexByDefault: hex);
 	}
 
 	/// <param name="assignmentTarget">What to assign the expression to, in a Visual Basic frame. The result then has no value</param>

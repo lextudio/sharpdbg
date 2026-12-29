@@ -6,6 +6,7 @@ using Ardalis.GuardClauses;
 using ICorDebugSharp;
 using Microsoft.CodeAnalysis;
 using NeoSmart.AsyncLock;
+using SharpDbg.Infrastructure.Debugger.ExpressionEvaluator;
 using SharpDbg.Infrastructure.Debugger.ExpressionEvaluator.Compiler;
 using SharpDbg.Infrastructure.Debugger.ExpressionEvaluator.Cil;
 using SharpDbg.Infrastructure.Debugger.Models;
@@ -37,6 +38,10 @@ public partial class ManagedDebugger
 
 	/// <summary>Whether expressions in the module are in Visual Basic.</summary>
 	internal bool IsVisualBasic(ModuleInfo module) => VisualBasicExpressionCompiler is not null && module.MetadataReader.IsVisualBasic;
+
+	/// <summary>What the user typed, with the operators of the frame's language in the C# it is compiled as.</summary>
+	private string FromLanguageOfFrame(string expression, ThreadId threadId, FrameStackDepth frameStackDepth) =>
+		GetModuleInfoForModule(GetIlFrameForThreadIdAndStackDepth(threadId, frameStackDepth).Function.Module).MetadataReader.IsFSharp ? FSharpOperators.ToCSharp(expression) : expression;
 
 	/// <summary>Set where the program of a launch request runs inside this process</summary>
 	public InProcessLauncher? InProcessLauncher { get; init; }
