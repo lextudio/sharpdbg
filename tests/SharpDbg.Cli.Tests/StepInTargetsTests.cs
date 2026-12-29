@@ -13,9 +13,10 @@ public class StepInTargetsTests(ITestOutputHelper testOutputHelper)
 	private const int BoxLine = 38;
 	private const int ConditionalLine = 39;
 	private const int LocalFunctionLine = 44;
-	private const int AsyncLine = 56;
-	private const int RecursiveLine = 51;
-	private const int IncrementBodyLine = 67;
+	private const int AsyncLine = 57;
+	private const int RecursiveLine = 52;
+	private const int IncrementBodyLine = 68;
+	private const int ConstructedLine = 46;
 
 	private const string Add = "StepInTargetsClass.Add";
 	private const string Increment = "StepInTargetsClass.Increment";
@@ -49,6 +50,21 @@ public class StepInTargetsTests(ITestOutputHelper testOutputHelper)
 
 		// The step is over: stepping out goes back to the statement, and the next step in is an ordinary one
 		(await host.WithStepOutRequest(threadId).WaitForStoppedEvent()).ReadStopInfo().line.Should().Be(line);
+	}
+
+	[Fact]
+	public async Task StepIn_GoesPastAConstructorWithoutSource_IntoTheNextCallOfTheStatement()
+	{
+		var (host, disposable, threadId) = await StopAtLine(ConstructedLine);
+		using var _ = disposable;
+		using var assertionScope = new AssertionScope();
+
+		await host.WithStepInRequest(threadId).WaitForStoppedEvent();
+		host.GetTopStackFrame(threadId).Name.Should().Contain("MyClassNoMembers.Test");
+
+		// Back in the statement, which has no other call, the step in ends as a step over does
+		(await host.WithStepOutRequest(threadId).WaitForStoppedEvent()).ReadStopInfo().line.Should().Be(ConstructedLine);
+		(await host.WithStepInRequest(threadId).WaitForStoppedEvent()).ReadStopInfo().line.Should().BeGreaterThan(ConstructedLine);
 	}
 
 	[Fact]

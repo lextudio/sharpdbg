@@ -49,6 +49,8 @@ public class FSharpTests(ITestOutputHelper testOutputHelper)
 		Evaluate("shape").Should().Be("7");
 		Evaluate("shape <> 5").Should().Be("true");
 		Evaluate("count <- 10").Should().Be("10");
+		Evaluate("List.length shapes").Should().Contain("not supported").And.NotContain("format specifier");
+		Evaluate("shapes.Length").Should().Be("3");
 
 		host.WithContinueRequest();
 		frame = host.GetTopStackFrame((await host.WaitForStoppedEvent()).ThreadId!.Value);

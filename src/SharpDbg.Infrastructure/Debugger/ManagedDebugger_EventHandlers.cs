@@ -574,6 +574,11 @@ public partial class ManagedDebugger
 			ContinueWithVariableClear();
 			return;
 		}
+		if (stepCompleteEventArgs.Reason is CorDebugStepReason.STEP_RETURN && await TryStepIntoNextCall(corThread, _stepInOrigin))
+		{
+			ContinueWithVariableClear();
+			return;
+		}
 		var metadataReader = module.MetadataReader;
 
 		var (currentIlOffset, nextUserCodeIlOffset) = metadataReader.GetFrameCurrentIlOffsetAndNextUserCodeIlOffset(ilFrame);

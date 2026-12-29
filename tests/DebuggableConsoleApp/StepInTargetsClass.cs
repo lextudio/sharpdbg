@@ -43,6 +43,7 @@ public static class StepInTargetsClass
 		}
 		Add(LocalFunction(1), 2);
 		Recurse(1);
+		_ = new MyClassNoMembers().Test(1);
 	}
 
 	// The inner activation returns without making the call the test steps into, so the step must not go on in the outer one

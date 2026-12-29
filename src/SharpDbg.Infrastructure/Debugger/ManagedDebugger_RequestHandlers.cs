@@ -904,7 +904,12 @@ public partial class ManagedDebugger
 		var frameInfo = _frameReferenceManager.GetFrameInfoById(frameId.Value);
 		if (frameInfo is not var (threadId, frameStackDepth)) throw new InvalidOperationException("Frame ID does not exist");
 		var specifiers = FormatSpecifiers.Parse(expression, out var bareExpression);
-		return await EvaluateInFrame(FromLanguageOfFrame(bareExpression, threadId, frameStackDepth), threadId, frameStackDepth, specifiers: specifiers, hexByDefault: hex);
+		var result = await EvaluateInFrame(FromLanguageOfFrame(bareExpression, threadId, frameStackDepth), threadId, frameStackDepth, specifiers: specifiers, hexByDefault: hex);
+		// The compiler takes what follows an expression for format specifiers: in F# it is the argument of a function
+		if (result.PresentationHint?.Attributes is AttributesValue.FailedEvaluation && result.Value.Contains("is not a valid format specifier", StringComparison.Ordinal)
+		    && GetModuleInfoForModule(GetIlFrameForThreadIdAndStackDepth(threadId, frameStackDepth).Function.Module).MetadataReader.IsFSharp)
+			result.Value = "error: Calling an F# function with a space before its argument is not supported here. Use a property or a method, such as list.Length or text.Contains(\"a\").";
+		return result;
 	}
 
 	/// <param name="assignmentTarget">What to assign the expression to, in a Visual Basic frame. The result then has no value</param>

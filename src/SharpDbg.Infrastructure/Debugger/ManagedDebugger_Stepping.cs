@@ -57,6 +57,32 @@ public partial class ManagedDebugger
 		runtimeAsync.Step.Chain?.TryDispose();
 	}
 
+	/// <summary>The statement the user steps into, while the step is on its way. Null for the other steps</summary>
+	private StepInOrigin? _stepInOrigin;
+
+	private sealed record StepInOrigin(int ThreadId, CORDB_ADDRESS ModuleAddress, int MethodToken, int StatementStart, CORDB_ADDRESS FrameStart);
+
+	private StepInOrigin? GetStepInOrigin(ICorDebugThread thread)
+	{
+		if (thread.ActiveFrame is not ICorDebugILFrame frame) return null;
+		var moduleAddress = frame.Function.Module.BaseAddress;
+		if (_modules.TryGetValue(moduleAddress, out var module) is false) return null;
+		if (module.MetadataReader.GetStartAndEndSequencePointIlOffsetsForIlOffset(frame.Function.Token, frame.IP.pnOffset) is not var (start, _)) return null;
+		return new StepInOrigin(thread.Id, moduleAddress, (int)frame.Function.Token, start, frame.StackRange.pStart);
+	}
+
+	/// <summary>
+	/// Step on into the next call of the statement the user steps into, when a call without source is back from it: the constructor
+	/// the compiler made in <c>new Greeter().Greet(name)</c>. A step into it that ended there would have gone nowhere.
+	/// Does not continue execution
+	/// </summary>
+	private async Task<bool> TryStepIntoNextCall(ICorDebugThread thread, StepInOrigin? origin)
+	{
+		if (origin is null || GetStepInOrigin(thread) != origin) return false;
+		await StartStepThroughRestOfStatement(thread, StepType.StepIn);
+		return true;
+	}
+
 	/// <summary>
 	/// Start a step requested by the user, and continue
 	/// </summary>
@@ -76,6 +102,7 @@ public partial class ManagedDebugger
 
 		_singleThreadStep = singleThread;
 		_steppingInto = target;
+		_stepInOrigin = stepType is StepType.StepIn && byInstruction is false && target is null ? GetStepInOrigin(thread) : null;
 		StartStep(byInstruction ? CreateInstructionStep(thread, stepType is StepType.StepIn)
 			: await _asyncStepper.TryCreateAsyncStep(thread, stepType) ?? new StepState.Simple(CreateStepper(thread, stepType)));
 		if (stepType is not StepType.StepOut && byInstruction is false) TryWatchReturnValues(thread, stepType);
