@@ -199,15 +199,13 @@ public partial class ManagedDebugger
 
 	public async Task DrainRuntimeEventQueue()
 	{
-		// Caller should have obtained this lock, and we are re-entrant here
-		using (await DapRequestAndRuntimeEventLock.LockAsync())
+		// The caller holds DapRequestAndRuntimeEventLock. It must not be taken again here: AsyncLock releases on the thread pool, so the
+		// inner release can come after the outer one and name this request as the owner of a lock the next request already has
+		var reader = _runtimeEventChannel.Reader;
+		// Process all immediately available events
+		while (reader.TryRead(out var callbackEvent))
 		{
-			var reader = _runtimeEventChannel.Reader;
-			// Process all immediately available events
-			while (reader.TryRead(out var callbackEvent))
-			{
-				await OnAnyEvent(this, callbackEvent).ConfigureAwait(false);
-			}
+			await OnAnyEvent(this, callbackEvent).ConfigureAwait(false);
 		}
 	}
 
